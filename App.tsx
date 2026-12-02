@@ -20,6 +20,7 @@ import { RoomsScreen } from './src/screens/RoomsScreen';
 import { InvoicesScreen } from './src/screens/InvoicesScreen';
 import { ServiceStoreModulesScreen } from './src/screens/ServiceStoreModulesScreen';
 import { FinanceGovernanceModulesScreen } from './src/screens/FinanceGovernanceModulesScreen';
+import { StayAndBookingEngineScreen } from './src/screens/StayAndBookingEngineScreen';
 import { BottomTabBar } from './src/components/BottomTabBar';
 import { ALL_ADMIN_MODULES, ModulesDrawerModal } from './src/components/ModulesDrawerModal';
 import { AdminModuleId } from './src/types/pms';
@@ -154,6 +155,12 @@ const AdminMobileShell: React.FC = () => {
         {activeModule === 'dashboard' && (
           <DashboardScreen onNavigateModule={navigateModule} />
         )}
+        {(activeModule === 'stayOverview' || activeModule === 'bookingEngine') && (
+          <StayAndBookingEngineScreen
+            moduleId={activeModule}
+            onNavigateModule={navigateModule}
+          />
+        )}
         {activeModule === 'frontDesk' && (
           <FrontDeskScreen initialSubMode={frontSubMode} initialNavTick={frontNavTick} />
         )}
@@ -176,11 +183,12 @@ const AdminMobileShell: React.FC = () => {
         )}
       </KeyboardAvoidingView>
 
-      {/* Bottom Navigation Bar with Safe Area Inset */}
+      {/* Finger-Swipeable Bottom Navigation Bar with All 15 Admin Modules */}
       <BottomTabBar
         activeModule={activeModule}
         onSelectModule={setActiveModule}
         onOpenDrawer={() => setDrawerOpen(true)}
+        badges={moduleBadges}
         dirtyCount={dirtyRoomsCount}
         unpaidCount={unpaidInvoicesCount}
         alertCount={totalBellAlerts}

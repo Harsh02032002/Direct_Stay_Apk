@@ -224,11 +224,31 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({ onNavigateModu
         </TouchableOpacity>
       </View>
 
-      {/* 4 KPI Cards in Clean 2x2 Flex Rows */}
-      <View style={styles.kpiRow}>
+      {/* 6 Desktop-Parity KPI Cards in 1 Horizontally Finger-Swipeable Row */}
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.kpiScrollRow}
+      >
         <TouchableOpacity
           activeOpacity={0.85}
-          onPress={() => onNavigateModule('frontDesk')}
+          onPress={() => onNavigateModule('reports')}
+          style={styles.kpiCard}
+        >
+          <View style={[styles.kpiIcon, { backgroundColor: COLORS.goldSoft }]}>
+            <IndianRupee size={17} color={COLORS.goldDark} />
+          </View>
+          <Text style={styles.kpiVal} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
+            {formatINR(totalCollected)}
+          </Text>
+          <Text style={styles.kpiLabel} numberOfLines={1}>
+            Daily Collection
+          </Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          activeOpacity={0.85}
+          onPress={() => onNavigateModule('frontDesk', 'reservations')}
           style={styles.kpiCard}
         >
           <View style={[styles.kpiIcon, { backgroundColor: COLORS.emeraldSoft }]}>
@@ -242,7 +262,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({ onNavigateModu
 
         <TouchableOpacity
           activeOpacity={0.85}
-          onPress={() => onNavigateModule('frontDesk')}
+          onPress={() => onNavigateModule('frontDesk', 'inhouse')}
           style={styles.kpiCard}
         >
           <View style={[styles.kpiIcon, { backgroundColor: COLORS.amberSoft }]}>
@@ -253,9 +273,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({ onNavigateModu
             Today's Checkouts
           </Text>
         </TouchableOpacity>
-      </View>
 
-      <View style={styles.kpiRow}>
         <TouchableOpacity
           activeOpacity={0.85}
           onPress={() => onNavigateModule('rooms')}
@@ -266,32 +284,46 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({ onNavigateModu
           </View>
           <Text style={styles.kpiVal}>{availableCount}</Text>
           <Text style={styles.kpiLabel} numberOfLines={1}>
-            Available ({dirtyCount} Dirty)
+            Available Rooms
           </Text>
         </TouchableOpacity>
 
         <TouchableOpacity
           activeOpacity={0.85}
-          onPress={() => onNavigateModule('reports')}
+          onPress={() => onNavigateModule('rooms')}
           style={styles.kpiCard}
         >
-          <View style={[styles.kpiIcon, { backgroundColor: COLORS.goldSoft }]}>
-            <IndianRupee size={17} color={COLORS.goldDark} />
+          <View style={[styles.kpiIcon, { backgroundColor: COLORS.roseSoft }]}>
+            <BedDouble size={17} color={COLORS.rose} />
           </View>
-          <Text style={styles.kpiVal} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
-            {formatINR(totalCollected)}
+          <Text style={styles.kpiVal}>
+            {occupiedCount}/{totalRooms}
           </Text>
           <Text style={styles.kpiLabel} numberOfLines={1}>
-            Daily & Folio Collection
+            Occupied ({occupancyPct}%)
           </Text>
         </TouchableOpacity>
-      </View>
 
-      {/* Quick Launch: All 15 Admin Sidebar Modules */}
+        <TouchableOpacity
+          activeOpacity={0.85}
+          onPress={() => onNavigateModule('housekeeping')}
+          style={styles.kpiCard}
+        >
+          <View style={[styles.kpiIcon, { backgroundColor: COLORS.amberSoft }]}>
+            <Sparkles size={17} color={COLORS.amber} />
+          </View>
+          <Text style={styles.kpiVal}>{dirtyCount}</Text>
+          <Text style={styles.kpiLabel} numberOfLines={1}>
+            Dirty / Cleaning
+          </Text>
+        </TouchableOpacity>
+      </ScrollView>
+
+      {/* Quick Launch: All 17 Admin Sidebar Modules */}
       <View style={styles.sectionCard}>
         <View style={styles.sectionHeader}>
           <Text style={styles.sectionTitle} numberOfLines={1}>
-            All Admin Panel Modules (15)
+            All Admin Panel Modules ({ALL_ADMIN_MODULES.length})
           </Text>
         </View>
         <View style={styles.modulesGrid}>
@@ -476,12 +508,13 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   quickBtnText: { fontSize: 12, fontWeight: '800', flexShrink: 1 },
-  kpiRow: {
+  kpiScrollRow: {
     flexDirection: 'row',
     gap: 10,
+    paddingRight: 6,
   },
   kpiCard: {
-    flex: 1,
+    width: 152,
     backgroundColor: COLORS.card,
     borderRadius: 16,
     padding: 13,

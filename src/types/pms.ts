@@ -2,10 +2,12 @@ import type { BillLedgerLine, BillTaxRow } from '../utils/billCalculator';
 
 export type AdminModuleId =
   | 'dashboard'
+  | 'stayOverview'
   | 'frontDesk'
   | 'invoice'
   | 'rooms'
   | 'housekeeping'
+  | 'bookingEngine'
   | 'staff'
   | 'userList'
   | 'pos'

@@ -146,6 +146,71 @@ export const ServiceStoreModulesScreen: React.FC<Props> = ({ moduleId }) => {
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
         >
+          {/* 1-Row Horizontally Swipeable Housekeeping KPI Strip */}
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.hkKpiRow}
+          >
+            {[
+              {
+                label: 'Dirty Rooms',
+                val: dirtyRooms.length,
+                bg: COLORS.amberSoft,
+                color: COLORS.amber,
+                tab: 'cleaning' as const,
+              },
+              {
+                label: 'Clean / Ready',
+                val: state.rooms.filter((r) => r.status === 'Available' || r.status === 'Clean')
+                  .length,
+                bg: COLORS.emeraldSoft,
+                color: COLORS.emerald,
+                tab: 'cleaning' as const,
+              },
+              {
+                label: 'Pending Tasks',
+                val: state.cleaningLogs.filter((l) => l.status !== 'Completed').length,
+                bg: COLORS.blueSoft,
+                color: COLORS.blue,
+                tab: 'cleaning' as const,
+              },
+              {
+                label: 'Water Logs',
+                val: waterRecords.length,
+                bg: '#EFF6FF',
+                color: '#1D4ED8',
+                tab: 'water' as const,
+              },
+              {
+                label: 'Laundry',
+                val: state.laundryOrders.length,
+                bg: '#FAF3E0',
+                color: COLORS.goldDark,
+                tab: 'laundry' as const,
+              },
+              {
+                label: 'Lost & Found',
+                val: state.lostAndFound.length,
+                bg: COLORS.roseSoft,
+                color: COLORS.rose,
+                tab: 'lostfound' as const,
+              },
+            ].map((s) => (
+              <TouchableOpacity
+                key={s.label}
+                activeOpacity={0.82}
+                onPress={() => setHkTab(s.tab)}
+                style={[styles.hkKpiCard, { backgroundColor: s.bg }]}
+              >
+                <Text style={[styles.hkKpiVal, { color: s.color }]}>{s.val}</Text>
+                <Text style={styles.hkKpiLabel} numberOfLines={1}>
+                  {s.label}
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </ScrollView>
+
           {hkTab === 'cleaning' && (
             <>
               {dirtyRooms.length > 0 && (
@@ -1163,6 +1228,21 @@ const styles = StyleSheet.create({
     marginBottom: 10,
   },
   twoCol: { flexDirection: 'row', gap: 8 },
+  hkKpiRow: {
+    flexDirection: 'row',
+    gap: 8,
+    paddingBottom: 2,
+  },
+  hkKpiCard: {
+    width: 112,
+    borderRadius: 13,
+    paddingHorizontal: 11,
+    paddingVertical: 10,
+    borderWidth: 1,
+    borderColor: 'rgba(0,0,0,0.05)',
+  },
+  hkKpiVal: { fontSize: 17, fontWeight: '900' },
+  hkKpiLabel: { fontSize: 10.5, fontWeight: '700', color: COLORS.textSecondary, marginTop: 2 },
   input: {
     height: 43,
     borderRadius: 11,

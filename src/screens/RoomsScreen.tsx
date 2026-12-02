@@ -142,6 +142,80 @@ export const RoomsScreen: React.FC = () => {
 
       {subTab === 'rack' ? (
         <>
+          {/* 1-Row Horizontally Swipeable Room Summary KPI Strip (Tap to Filter) */}
+          <View style={styles.kpiStripWrap}>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.kpiStripRow}
+            >
+              {[
+                {
+                  key: 'All' as const,
+                  label: 'Total Rooms',
+                  val: state.rooms.length,
+                  bg: '#FAF3E0',
+                  color: COLORS.espresso,
+                },
+                {
+                  key: 'Available' as const,
+                  label: 'Available',
+                  val: state.rooms.filter((r) => r.status === 'Available' || r.status === 'Clean')
+                    .length,
+                  bg: COLORS.emeraldSoft,
+                  color: COLORS.emerald,
+                },
+                {
+                  key: 'Occupied' as const,
+                  label: 'Occupied',
+                  val: state.rooms.filter((r) => r.status === 'Occupied').length,
+                  bg: COLORS.roseSoft,
+                  color: COLORS.rose,
+                },
+                {
+                  key: 'Reserved' as const,
+                  label: 'Reserved',
+                  val: state.rooms.filter((r) => r.status === 'Reserved').length,
+                  bg: COLORS.blueSoft,
+                  color: COLORS.blue,
+                },
+                {
+                  key: 'Dirty' as const,
+                  label: 'Dirty',
+                  val: state.rooms.filter((r) => r.status === 'Dirty').length,
+                  bg: COLORS.amberSoft,
+                  color: COLORS.amber,
+                },
+                {
+                  key: 'Blocked' as const,
+                  label: 'Blocked',
+                  val: state.rooms.filter((r) => r.status === 'Blocked').length,
+                  bg: '#F1F5F9',
+                  color: COLORS.textSecondary,
+                },
+              ].map((stat) => {
+                const isSel = filter === stat.key;
+                return (
+                  <TouchableOpacity
+                    key={stat.key}
+                    activeOpacity={0.82}
+                    onPress={() => setFilter(stat.key)}
+                    style={[
+                      styles.roomKpiCard,
+                      { backgroundColor: stat.bg },
+                      isSel && styles.roomKpiCardActive,
+                    ]}
+                  >
+                    <Text style={[styles.roomKpiVal, { color: stat.color }]}>{stat.val}</Text>
+                    <Text style={styles.roomKpiLabel} numberOfLines={1}>
+                      {stat.label}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+          </View>
+
           <View style={styles.filterWrap}>
             <ScrollView horizontal showsHorizontalScrollIndicator={false}>
               <View style={styles.filterRow}>
@@ -619,6 +693,38 @@ export const RoomsScreen: React.FC = () => {
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: COLORS.bg },
+  kpiStripWrap: {
+    backgroundColor: '#FFFFFF',
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.border,
+  },
+  kpiStripRow: {
+    flexDirection: 'row',
+    paddingHorizontal: 12,
+    gap: 8,
+  },
+  roomKpiCard: {
+    width: 104,
+    borderRadius: 12,
+    paddingHorizontal: 10,
+    paddingVertical: 9,
+    borderWidth: 1.5,
+    borderColor: 'transparent',
+  },
+  roomKpiCardActive: {
+    borderColor: COLORS.goldDark,
+  },
+  roomKpiVal: {
+    fontSize: 17,
+    fontWeight: '900',
+  },
+  roomKpiLabel: {
+    fontSize: 10.5,
+    fontWeight: '700',
+    color: COLORS.textSecondary,
+    marginTop: 2,
+  },
   filterWrap: {
     backgroundColor: '#FFFFFF',
     paddingVertical: 9,

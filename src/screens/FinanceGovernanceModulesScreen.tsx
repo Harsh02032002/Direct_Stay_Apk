@@ -97,8 +97,18 @@ export const FinanceGovernanceModulesScreen: React.FC<Props> = ({ moduleId }) =>
   const [renewUtr, setRenewUtr] = useState('');
   const [submittingRenewal, setSubmittingRenewal] = useState(false);
 
-  // HRM: Strictly ONLY Staff & Salary
-  const [hrmTab, setHrmTab] = useState<'staff' | 'salary'>('staff');
+  // HRM: Complete 6-Tab /admin HRM Suite
+  const [hrmTab, setHrmTab] = useState<
+    'staff' | 'roles' | 'attendance' | 'salary' | 'roster' | 'leaves'
+  >('staff');
+  const [attendanceMap, setAttendanceMap] = useState<
+    Record<string, 'Present' | 'Half-Day' | 'Absent'>
+  >({});
+  const [leaveLog, setLeaveLog] = useState<
+    Array<{ id: string; staffName: string; date: string; reason: string; status: 'Pending' | 'Approved' }>
+  >([]);
+  const [leaveStaff, setLeaveStaff] = useState('');
+  const [leaveReason, setLeaveReason] = useState('');
   const [stName, setStName] = useState('');
   const [stMobile, setStMobile] = useState('');
   const [stEmail, setStEmail] = useState('');
@@ -107,8 +117,10 @@ export const FinanceGovernanceModulesScreen: React.FC<Props> = ({ moduleId }) =>
   const [stUser, setStUser] = useState('');
   const [stPass, setStPass] = useState('');
 
-  // Finance
-  const [finTab, setFinTab] = useState<'overview' | 'expenses' | 'petty' | 'closing'>('overview');
+  // Finance: Complete 8-Tab /admin Financial Hub
+  const [finTab, setFinTab] = useState<
+    'overview' | 'expenses' | 'petty' | 'cashbank' | 'vouchers' | 'vendors' | 'closing' | 'pl'
+  >('overview');
   const [expTitle, setExpTitle] = useState('');
   const [expCat, setExpCat] = useState('Operations');
   const [expAmt, setExpAmt] = useState('');
@@ -117,8 +129,8 @@ export const FinanceGovernanceModulesScreen: React.FC<Props> = ({ moduleId }) =>
   const [pcPart, setPcPart] = useState('');
   const [pcAmt, setPcAmt] = useState('');
 
-  // Reports
-  const [repTab, setRepTab] = useState<'daily' | 'arrivals' | 'gst' | 'dues'>('daily');
+  // Reports: Complete 5-Tab /admin Reports & Night Audit
+  const [repTab, setRepTab] = useState<'daily' | 'arrivals' | 'gst' | 'dues' | 'nightaudit'>('daily');
 
   // Centralized Profile & Settings
   const [profName, setProfName] = useState(hotelProfile?.name || '');
@@ -224,8 +236,12 @@ export const FinanceGovernanceModulesScreen: React.FC<Props> = ({ moduleId }) =>
           activeId={hrmTab}
           onSelect={(id) => setHrmTab(id as any)}
           tabs={[
-            { id: 'staff', label: 'Staff', count: state.staff.length, Icon: Users },
-            { id: 'salary', label: 'Salary', Icon: IndianRupee },
+            { id: 'staff', label: 'Staff Directory', count: state.staff.length, Icon: Users },
+            { id: 'roles', label: 'Roles & RBAC' },
+            { id: 'attendance', label: 'Attendance' },
+            { id: 'salary', label: 'Payroll & Salary', Icon: IndianRupee },
+            { id: 'roster', label: 'Shift Roster' },
+            { id: 'leaves', label: 'Leaves', count: leaveLog.length },
           ]}
         />
         <ScrollView contentContainerStyle={styles.scroll}>
@@ -417,6 +433,237 @@ export const FinanceGovernanceModulesScreen: React.FC<Props> = ({ moduleId }) =>
                         </TouchableOpacity>
                       ) : null}
                     </View>
+                  </View>
+                ))
+              )}
+            </View>
+          )}
+
+          {hrmTab === 'roles' && (
+            <View style={styles.card}>
+              <Text style={styles.cardTitle}>Staff Roles &amp; RBAC Access Matrix</Text>
+              {['Admin', 'Manager', 'Reception', 'Housekeeping', 'Accounts', 'POS'].map((role) => {
+                const members = state.staff.filter(
+                  (s) =>
+                    String(s.role || s.department || '')
+                      .toLowerCase()
+                      .includes(role.toLowerCase())
+                );
+                return (
+                  <View key={role} style={styles.rowItem}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.rowTitle}>{role}</Text>
+                      <Text style={styles.rowSub}>
+                        {members.length > 0
+                          ? members.map((m) => m.name).join(', ')
+                          : 'No staff assigned to this role yet'}
+                      </Text>
+                    </View>
+                    <View style={[styles.statusChip, { backgroundColor: COLORS.goldSoft }]}>
+                      <Text style={{ fontSize: 11, fontWeight: '800', color: COLORS.goldDark }}>
+                        {members.length} Staff
+                      </Text>
+                    </View>
+                  </View>
+                );
+              })}
+            </View>
+          )}
+
+          {hrmTab === 'attendance' && (
+            <View style={styles.card}>
+              <Text style={styles.cardTitle}>
+                Today&apos;s Staff Attendance ({new Date().toISOString().slice(0, 10)})
+              </Text>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={[styles.kpiScrollRow, { marginBottom: 10 }]}
+              >
+                {[
+                  {
+                    label: 'Present',
+                    val: state.staff.filter((s) => (attendanceMap[s.id] || 'Present') === 'Present').length,
+                    bg: COLORS.emeraldSoft,
+                    color: COLORS.emerald,
+                  },
+                  {
+                    label: 'Half-Day',
+                    val: state.staff.filter((s) => attendanceMap[s.id] === 'Half-Day').length,
+                    bg: COLORS.amberSoft,
+                    color: COLORS.amber,
+                  },
+                  {
+                    label: 'Absent',
+                    val: state.staff.filter((s) => attendanceMap[s.id] === 'Absent').length,
+                    bg: COLORS.roseSoft,
+                    color: COLORS.rose,
+                  },
+                ].map((k) => (
+                  <View key={k.label} style={[styles.swipeStatBox, { width: 112, backgroundColor: k.bg }]}>
+                    <Text style={styles.statLabel}>{k.label}</Text>
+                    <Text style={[styles.statVal, { color: k.color }]}>{k.val}</Text>
+                  </View>
+                ))}
+              </ScrollView>
+              {state.staff.length === 0 ? (
+                <Text style={styles.emptyText}>No staff members added yet.</Text>
+              ) : (
+                state.staff.map((s) => {
+                  const curr = attendanceMap[s.id] || 'Present';
+                  return (
+                    <View key={s.id} style={styles.rowItem}>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.rowTitle}>{s.name}</Text>
+                        <Text style={styles.rowSub}>
+                          {s.department} • {s.designation || 'Staff'}
+                        </Text>
+                      </View>
+                      <View style={{ flexDirection: 'row', gap: 4 }}>
+                        {(['Present', 'Half-Day', 'Absent'] as const).map((st) => (
+                          <TouchableOpacity
+                            key={st}
+                            onPress={() =>
+                              setAttendanceMap((prev) => ({ ...prev, [s.id]: st }))
+                            }
+                            style={[
+                              styles.statusChip,
+                              {
+                                paddingHorizontal: 7,
+                                backgroundColor:
+                                  curr === st
+                                    ? st === 'Present'
+                                      ? COLORS.emerald
+                                      : st === 'Half-Day'
+                                      ? COLORS.amber
+                                      : COLORS.rose
+                                    : '#F1F5F9',
+                              },
+                            ]}
+                          >
+                            <Text
+                              style={{
+                                fontSize: 10,
+                                fontWeight: '800',
+                                color: curr === st ? '#FFFFFF' : COLORS.textSecondary,
+                              }}
+                            >
+                              {st === 'Half-Day' ? 'Half' : st}
+                            </Text>
+                          </TouchableOpacity>
+                        ))}
+                      </View>
+                    </View>
+                  );
+                })
+              )}
+            </View>
+          )}
+
+          {hrmTab === 'roster' && (
+            <View style={styles.card}>
+              <Text style={styles.cardTitle}>Shift Roster &amp; Duty Timings</Text>
+              {state.staff.length === 0 ? (
+                <Text style={styles.emptyText}>No staff shifts configured yet.</Text>
+              ) : (
+                state.staff.map((s) => (
+                  <View key={s.id} style={styles.rowItem}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.rowTitle}>
+                        {s.name} ({s.department})
+                      </Text>
+                      <Text style={styles.rowSub}>
+                        {(s as any).shiftTiming || '09:00 AM – 06:00 PM (9h) • Mon-Sat'}
+                      </Text>
+                    </View>
+                    <View style={[styles.statusChip, { backgroundColor: COLORS.blueSoft }]}>
+                      <Text style={{ fontSize: 10.5, fontWeight: '800', color: COLORS.blue }}>
+                        {s.status || 'Active'}
+                      </Text>
+                    </View>
+                  </View>
+                ))
+              )}
+            </View>
+          )}
+
+          {hrmTab === 'leaves' && (
+            <View style={styles.card}>
+              <Text style={styles.cardTitle}>Leave Management &amp; Approvals</Text>
+              <TextInput
+                value={leaveStaff}
+                onChangeText={setLeaveStaff}
+                placeholder="Staff Name"
+                style={styles.input}
+              />
+              <TextInput
+                value={leaveReason}
+                onChangeText={setLeaveReason}
+                placeholder="Leave Reason & Date (e.g. Medical Leave • 1 Day)"
+                style={styles.input}
+              />
+              <TouchableOpacity
+                onPress={() => {
+                  if (!leaveStaff.trim()) {
+                    Alert.alert('Missing Staff', 'Enter staff name to log leave request.');
+                    return;
+                  }
+                  setLeaveLog((prev) => [
+                    {
+                      id: `lv-${Date.now()}`,
+                      staffName: leaveStaff.trim(),
+                      date: new Date().toISOString().slice(0, 10),
+                      reason: leaveReason.trim() || 'Personal Leave',
+                      status: 'Pending',
+                    },
+                    ...prev,
+                  ]);
+                  setLeaveStaff('');
+                  setLeaveReason('');
+                }}
+                style={styles.primaryBtn}
+              >
+                <Text style={styles.primaryBtnText}>+ Record Leave Request</Text>
+              </TouchableOpacity>
+              {leaveLog.length === 0 ? (
+                <Text style={styles.emptyText}>No leave requests logged today.</Text>
+              ) : (
+                leaveLog.map((lv) => (
+                  <View key={lv.id} style={styles.rowItem}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.rowTitle}>{lv.staffName}</Text>
+                      <Text style={styles.rowSub}>
+                        {lv.date} • {lv.reason}
+                      </Text>
+                    </View>
+                    <TouchableOpacity
+                      onPress={() =>
+                        setLeaveLog((prev) =>
+                          prev.map((x) =>
+                            x.id === lv.id
+                              ? { ...x, status: x.status === 'Approved' ? 'Pending' : 'Approved' }
+                              : x
+                          )
+                        )
+                      }
+                      style={[
+                        styles.statusChip,
+                        {
+                          backgroundColor:
+                            lv.status === 'Approved' ? COLORS.emeraldSoft : COLORS.amberSoft,
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={{
+                          fontSize: 10.5,
+                          fontWeight: '800',
+                          color: lv.status === 'Approved' ? COLORS.emerald : COLORS.amber,
+                        }}
+                      >
+                        {lv.status}
+                      </Text>
+                    </TouchableOpacity>
                   </View>
                 ))
               )}
@@ -690,7 +937,11 @@ export const FinanceGovernanceModulesScreen: React.FC<Props> = ({ moduleId }) =>
             { id: 'overview', label: 'Owner Summary & Ledger', Icon: Wallet },
             { id: 'expenses', label: 'Expenses', count: state.expenses.length },
             { id: 'petty', label: 'Petty Cash', count: state.pettyCash.length },
+            { id: 'cashbank', label: 'Cash & Bank', count: state.cashBankAccounts.length },
+            { id: 'vouchers', label: 'Vouchers', count: state.vouchers.length },
+            { id: 'vendors', label: 'Vendors & Owner', count: state.vendors.length },
             { id: 'closing', label: 'Shift Closing', count: state.dailyClosings.length },
+            { id: 'pl', label: 'P&L & GST' },
           ]}
         />
         <DateFilterBar
@@ -707,62 +958,74 @@ export const FinanceGovernanceModulesScreen: React.FC<Props> = ({ moduleId }) =>
         <ScrollView contentContainerStyle={styles.scroll}>
           {finTab === 'overview' && (
             <>
-              {/* Clear 5-Card Owner Summary */}
+              {/* Clear 5-Card Owner Summary — 1-Row Finger-Swipeable KPI Strip */}
               <View style={styles.card}>
                 <Text style={styles.cardTitle}>Financial Hub — Owner Summary</Text>
-
-                <View style={styles.twoCol}>
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={styles.kpiScrollRow}
+                >
                   {/* Card 1: Total Billing */}
-                  <View style={[styles.statBox, { backgroundColor: '#FAF3E0' }]}>
+                  <TouchableOpacity
+                    activeOpacity={0.85}
+                    onPress={() => setFinTab('overview')}
+                    style={[styles.swipeStatBox, { backgroundColor: '#FAF3E0' }]}
+                  >
                     <Text style={styles.statLabel}>1. Total Billing</Text>
                     <Text style={[styles.statVal, { color: COLORS.espresso }]}>
                       ₹{formatMoney(totalBilling)}
                     </Text>
-                  </View>
+                  </TouchableOpacity>
+
+                  {/* Card 2: Total Received (Cash / UPI / Card / Bank) */}
+                  <TouchableOpacity
+                    activeOpacity={0.85}
+                    onPress={() => setFinTab('overview')}
+                    style={[styles.swipeStatBoxWide, { backgroundColor: COLORS.emeraldSoft }]}
+                  >
+                    <Text style={styles.statLabel}>2. Total Received</Text>
+                    <Text style={[styles.statVal, { color: COLORS.emerald }]}>
+                      ₹{formatMoney(totalReceived)}
+                    </Text>
+                    <Text style={styles.modeBreakdownText} numberOfLines={2}>
+                      Cash ₹{formatMoney(receivedByMode.cash)} • UPI ₹
+                      {formatMoney(receivedByMode.upi)} • Card ₹
+                      {formatMoney(receivedByMode.card)} • Bank ₹
+                      {formatMoney(receivedByMode.bank)}
+                    </Text>
+                  </TouchableOpacity>
 
                   {/* Card 3: Pending Balance Due */}
-                  <View style={[styles.statBox, { backgroundColor: COLORS.amberSoft }]}>
-                    <Text style={styles.statLabel}>3. Pending Balance Due</Text>
+                  <TouchableOpacity
+                    activeOpacity={0.85}
+                    onPress={() => setFinTab('overview')}
+                    style={[styles.swipeStatBox, { backgroundColor: COLORS.amberSoft }]}
+                  >
+                    <Text style={styles.statLabel}>3. Pending Due</Text>
                     <Text style={[styles.statVal, { color: COLORS.amber }]}>
                       ₹{formatMoney(pendingBalanceDue)}
                     </Text>
-                  </View>
-                </View>
+                  </TouchableOpacity>
 
-                {/* Card 2: Total Received (Cash / UPI / Card / Bank) */}
-                <View
-                  style={[
-                    styles.statBox,
-                    { backgroundColor: COLORS.emeraldSoft, marginTop: 8 },
-                  ]}
-                >
-                  <Text style={styles.statLabel}>
-                    2. Total Received (Cash / UPI / Card / Bank)
-                  </Text>
-                  <Text style={[styles.statVal, { color: COLORS.emerald }]}>
-                    ₹{formatMoney(totalReceived)}
-                  </Text>
-                  <Text style={styles.modeBreakdownText}>
-                    Cash ₹{formatMoney(receivedByMode.cash)} • UPI ₹
-                    {formatMoney(receivedByMode.upi)} • Card ₹
-                    {formatMoney(receivedByMode.card)} • Bank ₹
-                    {formatMoney(receivedByMode.bank)}
-                  </Text>
-                </View>
-
-                <View style={[styles.twoCol, { marginTop: 8 }]}>
                   {/* Card 4: Total Expenses */}
-                  <View style={[styles.statBox, { backgroundColor: COLORS.roseSoft }]}>
+                  <TouchableOpacity
+                    activeOpacity={0.85}
+                    onPress={() => setFinTab('expenses')}
+                    style={[styles.swipeStatBox, { backgroundColor: COLORS.roseSoft }]}
+                  >
                     <Text style={styles.statLabel}>4. Total Expenses</Text>
                     <Text style={[styles.statVal, { color: COLORS.rose }]}>
                       ₹{formatMoney(totalExpenses)}
                     </Text>
-                  </View>
+                  </TouchableOpacity>
 
                   {/* Card 5: Net Balance */}
-                  <View
+                  <TouchableOpacity
+                    activeOpacity={0.85}
+                    onPress={() => setFinTab('closing')}
                     style={[
-                      styles.statBox,
+                      styles.swipeStatBox,
                       { backgroundColor: '#FDF8EE', borderWidth: 1.5, borderColor: COLORS.gold },
                     ]}
                   >
@@ -777,8 +1040,8 @@ export const FinanceGovernanceModulesScreen: React.FC<Props> = ({ moduleId }) =>
                     >
                       ₹{formatMoney(netBalance)}
                     </Text>
-                  </View>
-                </View>
+                  </TouchableOpacity>
+                </ScrollView>
               </View>
 
               {/* Clean Date-Wise Ledger List */}
@@ -994,6 +1257,167 @@ export const FinanceGovernanceModulesScreen: React.FC<Props> = ({ moduleId }) =>
               ))}
             </View>
           )}
+
+          {finTab === 'cashbank' && (
+            <View style={styles.card}>
+              <Text style={styles.cardTitle}>Cash &amp; Bank Accounts Summary</Text>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={[styles.kpiScrollRow, { marginBottom: 10 }]}
+              >
+                {[
+                  { label: 'Cash Inflow', val: receivedByMode.cash, bg: COLORS.emeraldSoft, color: COLORS.emerald },
+                  { label: 'UPI Inflow', val: receivedByMode.upi, bg: COLORS.blueSoft, color: COLORS.blue },
+                  { label: 'Card Inflow', val: receivedByMode.card, bg: '#FAF3E0', color: COLORS.goldDark },
+                  { label: 'Bank Transfer', val: receivedByMode.bank, bg: '#EEF2FF', color: COLORS.indigo },
+                ].map((b) => (
+                  <View key={b.label} style={[styles.swipeStatBox, { backgroundColor: b.bg }]}>
+                    <Text style={styles.statLabel}>{b.label}</Text>
+                    <Text style={[styles.statVal, { color: b.color }]}>₹{formatMoney(b.val)}</Text>
+                  </View>
+                ))}
+              </ScrollView>
+              {state.cashBankAccounts.length === 0 ? (
+                <Text style={styles.emptyText}>No custom bank accounts added yet — live Cash/UPI/Card/Bank buckets shown above.</Text>
+              ) : (
+                state.cashBankAccounts.map((acc) => (
+                  <View key={acc.id} style={styles.rowItem}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.rowTitle}>{acc.accountName}</Text>
+                      <Text style={styles.rowSub}>
+                        {acc.accountType} {acc.accountNumber ? `• ${acc.accountNumber}` : ''}
+                      </Text>
+                    </View>
+                    <Text style={styles.amtText}>₹{formatMoney(acc.balance || 0)}</Text>
+                  </View>
+                ))
+              )}
+            </View>
+          )}
+
+          {finTab === 'vouchers' && (
+            <View style={styles.card}>
+              <Text style={styles.cardTitle}>
+                Payment &amp; Receipt Vouchers ({state.vouchers.length})
+              </Text>
+              {state.vouchers.length === 0 ? (
+                <Text style={styles.emptyText}>No vouchers recorded yet.</Text>
+              ) : (
+                state.vouchers.map((v) => (
+                  <View key={v.id} style={styles.rowItem}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.rowTitle}>
+                        {v.voucherNo || v.voucherType} — {v.partyName || v.narration}
+                      </Text>
+                      <Text style={styles.rowSub}>
+                        {formatDateLabel(v.date)} • {v.voucherType} • {v.paymentMode || 'Cash'}
+                      </Text>
+                    </View>
+                    <Text
+                      style={[
+                        styles.amtText,
+                        { color: v.voucherType === 'Receipt' ? COLORS.emerald : COLORS.rose },
+                      ]}
+                    >
+                      ₹{formatMoney(v.amount || 0)}
+                    </Text>
+                  </View>
+                ))
+              )}
+            </View>
+          )}
+
+          {finTab === 'vendors' && (
+            <>
+              <View style={styles.card}>
+                <Text style={styles.cardTitle}>Vendor Payments ({state.vendors.length})</Text>
+                {state.vendors.length === 0 ? (
+                  <Text style={styles.emptyText}>No vendors registered yet.</Text>
+                ) : (
+                  state.vendors.map((vnd) => (
+                    <View key={vnd.id} style={styles.rowItem}>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.rowTitle}>{vnd.name}</Text>
+                        <Text style={styles.rowSub}>
+                          {vnd.category || 'Supplier'} • {vnd.phone || 'No Phone'}
+                        </Text>
+                      </View>
+                      <Text style={styles.amtText}>
+                        Due ₹{formatMoney((vnd as any).pendingBalance || 0)}
+                      </Text>
+                    </View>
+                  ))
+                )}
+              </View>
+              <View style={styles.card}>
+                <Text style={styles.cardTitle}>
+                  Owner Payments ({state.ownerPayments.length}) &amp; Staff Reimbursements ({state.reimbursements.length})
+                </Text>
+                {state.ownerPayments.length === 0 && state.reimbursements.length === 0 ? (
+                  <Text style={styles.emptyText}>No owner draws or staff reimbursements recorded.</Text>
+                ) : (
+                  [...state.ownerPayments, ...state.reimbursements].map((item: any, idx: number) => (
+                    <View key={item.id || idx} style={styles.rowItem}>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.rowTitle}>
+                          {item.title || item.recipientName || item.staffName || 'Payout'}
+                        </Text>
+                        <Text style={styles.rowSub}>
+                          {item.date || ''} • {item.paymentMode || item.mode || 'Cash'}
+                        </Text>
+                      </View>
+                      <Text style={styles.amtText}>₹{formatMoney(item.amount || 0)}</Text>
+                    </View>
+                  ))
+                )}
+              </View>
+            </>
+          )}
+
+          {finTab === 'pl' && (() => {
+            const totalGstCollected = state.invoices
+              .filter((i) => i.documentType !== 'CreditNote' && i.invoiceStatus !== 'Superseded')
+              .reduce((s, i) => s + (Number(i.taxAmount ?? i.gst) || 0), 0);
+            return (
+              <View style={styles.card}>
+                <Text style={styles.cardTitle}>Profit &amp; Loss + GST Summary</Text>
+                <View style={styles.rowItem}>
+                  <Text style={styles.rowTitle}>Gross Revenue (Total Billing)</Text>
+                  <Text style={styles.amtText}>₹{formatMoney(totalBilling)}</Text>
+                </View>
+                <View style={styles.rowItem}>
+                  <Text style={styles.rowTitle}>Cash &amp; Digital Collection Received</Text>
+                  <Text style={[styles.amtText, { color: COLORS.emerald }]}>
+                    ₹{formatMoney(totalReceived)}
+                  </Text>
+                </View>
+                <View style={styles.rowItem}>
+                  <Text style={styles.rowTitle}>Total Operating Expenses</Text>
+                  <Text style={[styles.amtText, { color: COLORS.rose }]}>
+                    − ₹{formatMoney(totalExpenses)}
+                  </Text>
+                </View>
+                <View style={styles.rowItem}>
+                  <Text style={styles.rowTitle}>Net Operating Balance (P&amp;L)</Text>
+                  <Text
+                    style={[
+                      styles.amtText,
+                      { color: netBalance >= 0 ? COLORS.emerald : COLORS.rose },
+                    ]}
+                  >
+                    ₹{formatMoney(netBalance)}
+                  </Text>
+                </View>
+                <View style={styles.rowItem}>
+                  <Text style={styles.rowTitle}>Output GST Liability (CGST + SGST)</Text>
+                  <Text style={styles.amtText}>
+                    ₹{formatMoney(totalGstCollected)} (₹{formatMoney(totalGstCollected / 2)} each)
+                  </Text>
+                </View>
+              </View>
+            );
+          })()}
         </ScrollView>
       </View>
     );
@@ -1052,6 +1476,7 @@ export const FinanceGovernanceModulesScreen: React.FC<Props> = ({ moduleId }) =>
             { id: 'arrivals', label: 'Arrivals & Stays', count: filteredBkgs.length },
             { id: 'gst', label: 'GSTR-1 Tax Report', count: gstInvoices.length },
             { id: 'dues', label: 'Outstanding Dues', count: outstandingBkgs.length },
+            { id: 'nightaudit', label: 'Night Audit & No-Show' },
           ]}
         />
         <DateFilterBar
@@ -1066,28 +1491,37 @@ export const FinanceGovernanceModulesScreen: React.FC<Props> = ({ moduleId }) =>
           {repTab === 'daily' && (
             <View style={styles.card}>
               <Text style={styles.cardTitle}>Daily Report & Collection Sheet</Text>
-              <View style={styles.twoCol}>
-                <View style={[styles.statBox, { backgroundColor: COLORS.emeraldSoft }]}>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={[styles.kpiScrollRow, { marginBottom: 10 }]}
+              >
+                <View
+                  style={[
+                    styles.swipeStatBox,
+                    { backgroundColor: '#FDF8EE', borderWidth: 1.5, borderColor: COLORS.gold },
+                  ]}
+                >
+                  <Text style={[styles.statLabel, { color: COLORS.goldDark }]}>
+                    Total ({dateFilter.toUpperCase()})
+                  </Text>
+                  <Text style={[styles.statVal, { color: COLORS.espresso }]}>
+                    ₹{(cashCol + upiCol).toLocaleString('en-IN')}
+                  </Text>
+                </View>
+                <View style={[styles.swipeStatBox, { backgroundColor: COLORS.emeraldSoft }]}>
                   <Text style={styles.statLabel}>Cash Collection</Text>
                   <Text style={[styles.statVal, { color: COLORS.emerald }]}>
                     ₹{cashCol.toLocaleString('en-IN')}
                   </Text>
                 </View>
-                <View style={[styles.statBox, { backgroundColor: COLORS.blueSoft }]}>
+                <View style={[styles.swipeStatBox, { backgroundColor: COLORS.blueSoft }]}>
                   <Text style={styles.statLabel}>UPI / Card / Bank</Text>
                   <Text style={[styles.statVal, { color: COLORS.blue }]}>
                     ₹{upiCol.toLocaleString('en-IN')}
                   </Text>
                 </View>
-              </View>
-              <View style={[styles.kpiBanner, { marginTop: 10 }]}>
-                <Text style={styles.kpiBannerLabel}>
-                  TOTAL COLLECTION ({dateFilter.toUpperCase()})
-                </Text>
-                <Text style={styles.kpiBannerVal}>
-                  ₹{(cashCol + upiCol).toLocaleString('en-IN')}
-                </Text>
-              </View>
+              </ScrollView>
               {filteredBkgs.map((b) => (
                 <View key={b.id} style={styles.rowItem}>
                   <View style={{ flex: 1 }}>
@@ -1158,6 +1592,42 @@ export const FinanceGovernanceModulesScreen: React.FC<Props> = ({ moduleId }) =>
               ))}
             </View>
           )}
+
+          {repTab === 'nightaudit' && (() => {
+            const todayIso = new Date().toISOString().slice(0, 10);
+            const occupiedNow = state.rooms.filter((r) => r.status === 'Occupied').length;
+            const checkedOutToday = state.bookings.filter(
+              (b) => b.isCompleted && b.checkOutDate === todayIso
+            ).length;
+            const noShows = state.bookings.filter(
+              (b) => b.status === 'Cancelled' || b.status === 'No Show'
+            );
+            return (
+              <View style={styles.card}>
+                <Text style={styles.cardTitle}>Night Audit &amp; No-Show Summary ({todayIso})</Text>
+                <View style={styles.rowItem}>
+                  <Text style={styles.rowTitle}>Rooms Occupied Tonight</Text>
+                  <Text style={styles.amtText}>
+                    {occupiedNow} / {state.rooms.length}
+                  </Text>
+                </View>
+                <View style={styles.rowItem}>
+                  <Text style={styles.rowTitle}>Checked-Out Rooms Today</Text>
+                  <Text style={styles.amtText}>{checkedOutToday}</Text>
+                </View>
+                <View style={styles.rowItem}>
+                  <Text style={styles.rowTitle}>Total Collection ({dateFilter.toUpperCase()})</Text>
+                  <Text style={[styles.amtText, { color: COLORS.emerald }]}>
+                    ₹{(cashCol + upiCol).toLocaleString('en-IN')}
+                  </Text>
+                </View>
+                <View style={styles.rowItem}>
+                  <Text style={styles.rowTitle}>No-Shows / Cancelled Bookings</Text>
+                  <Text style={[styles.amtText, { color: COLORS.rose }]}>{noShows.length}</Text>
+                </View>
+              </View>
+            );
+          })()}
         </ScrollView>
       </View>
     );
@@ -1878,6 +2348,23 @@ const styles = StyleSheet.create({
   },
   kpiBannerLabel: { fontSize: 10, fontWeight: '800', color: COLORS.goldDark, letterSpacing: 0.8 },
   kpiBannerVal: { fontSize: 20, fontWeight: '900', color: COLORS.espresso, marginTop: 3 },
+  kpiScrollRow: {
+    flexDirection: 'row',
+    gap: 10,
+    paddingRight: 4,
+  },
+  swipeStatBox: {
+    width: 162,
+    borderRadius: 13,
+    padding: 12,
+    justifyContent: 'center',
+  },
+  swipeStatBoxWide: {
+    width: 224,
+    borderRadius: 13,
+    padding: 12,
+    justifyContent: 'center',
+  },
   statBox: {
     flex: 1,
     borderRadius: 13,

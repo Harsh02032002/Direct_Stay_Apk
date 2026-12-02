@@ -23,7 +23,12 @@ import {
   Share2,
   Droplets,
   X,
+  Users,
+  Building2,
+  QrCode,
+  AlertTriangle,
 } from 'lucide-react-native';
+import { openWhatsAppSafe } from '../utils/iosPlatformHelpers';
 import { usePms } from '../context/PmsContext';
 import { COLORS } from '../theme/colors';
 import { BookedServiceSelection, Booking, GuestCheckIn } from '../types/pms';
@@ -54,6 +59,10 @@ export type FrontSubMode =
   | 'reservations'
   | 'checkin'
   | 'inhouse'
+  | 'guests'
+  | 'groups'
+  | 'selfservice'
+  | 'noshow'
   | 'water'
   | 'services'
   | 'cform';
@@ -766,6 +775,26 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
             Icon: LogOut,
           },
           {
+            id: 'guests',
+            label: 'Guest Profiles',
+            Icon: Users,
+          },
+          {
+            id: 'groups',
+            label: 'Groups & Events',
+            Icon: Building2,
+          },
+          {
+            id: 'selfservice',
+            label: 'Self-Service',
+            Icon: QrCode,
+          },
+          {
+            id: 'noshow',
+            label: 'Due-Out & No-Show',
+            Icon: AlertTriangle,
+          },
+          {
             id: 'water',
             label: 'Water Bottles',
             count: waterBottleLogs.length,
@@ -789,6 +818,9 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
       {(subMode === 'reservations' ||
         subMode === 'inhouse' ||
         subMode === 'checkin' ||
+        subMode === 'guests' ||
+        subMode === 'groups' ||
+        subMode === 'noshow' ||
         subMode === 'water' ||
         subMode === 'cform') && (
         <DateFilterBar
@@ -2143,6 +2175,285 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
             )}
           </View>
         )}
+
+        {/* Guest Profiles Directory (Deduplicated from Bookings & Check-Ins) */}
+        {subMode === 'guests' && (() => {
+          const guestMap = new Map<
+            string,
+            {
+              name: string;
+              mobile: string;
+              email: string;
+              address: string;
+              companyName: string;
+              gstNumber: string;
+              stays: number;
+              totalSpend: number;
+              lastRoom: string;
+              lastDate: string;
+            }
+          >();
+          state.bookings.forEach((b) => {
+            const cleanMob = String(b.mobile || '').replace(/\D/g, '').slice(-10);
+            const key = cleanMob || String(b.guestName || 'Guest').trim().toLowerCase();
+            if (!key) return;
+            const prev = guestMap.get(key);
+            const spend = Number(b.totalPayable ?? b.bookingAmount ?? 0) || 0;
+            if (prev) {
+              prev.stays += 1;
+              prev.totalSpend += spend;
+              if ((b.checkInDate || '') >= prev.lastDate) {
+                prev.lastDate = b.checkInDate || prev.lastDate;
+                prev.lastRoom = b.roomNumber || prev.lastRoom;
+              }
+            } else {
+              guestMap.set(key, {
+                name: String(b.guestName || b.customerName || 'Guest'),
+                mobile: String(b.mobile || ''),
+                email: String(b.email || ''),
+                address: String(b.address || ''),
+                companyName: String(b.companyName || ''),
+                gstNumber: String(b.gstNumber || ''),
+                stays: 1,
+                totalSpend: spend,
+                lastRoom: String(b.roomNumber || ''),
+                lastDate: String(b.checkInDate || ''),
+              });
+            }
+          });
+          const q = searchQuery.trim().toLowerCase();
+          const guestList = Array.from(guestMap.values()).filter((g) =>
+            !q
+              ? true
+              : `${g.name} ${g.mobile} ${g.email} ${g.companyName} ${g.gstNumber}`
+                  .toLowerCase()
+                  .includes(q)
+          );
+          return (
+            <View style={styles.card}>
+              <Text style={styles.cardTitle}>Guest Profiles Directory ({guestList.length})</Text>
+              {guestList.length === 0 ? (
+                <Text style={styles.emptyText}>No matching guest profiles found.</Text>
+              ) : (
+                guestList.slice(0, 60).map((g, idx) => (
+                  <View key={`${g.mobile || g.name}-${idx}`} style={styles.inhouseRow}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.inhouseGuest}>{g.name}</Text>
+                      <Text style={styles.inhouseSub}>
+                        {g.mobile || 'No Phone'} {g.email ? `• ${g.email}` : ''}
+                      </Text>
+                      <Text style={styles.inhouseDue}>
+                        {g.stays} Stay(s) • Total ₹{g.totalSpend.toLocaleString('en-IN')} • Last Rm{' '}
+                        {g.lastRoom || '-'}
+                      </Text>
+                      {g.companyName ? (
+                        <Text style={styles.inhouseSub}>
+                          B2B: {g.companyName} {g.gstNumber ? `(${g.gstNumber})` : ''}
+                        </Text>
+                      ) : null}
+                    </View>
+                    <View style={{ gap: 6 }}>
+                      {g.mobile ? (
+                        <TouchableOpacity
+                          onPress={() =>
+                            openWhatsAppSafe(
+                              g.mobile,
+                              `Namaste ${g.name}, greetings from ${hotelProfile?.name || 'DirectStay Hotel'}!`
+                            )
+                          }
+                          style={[styles.grcBtn, { backgroundColor: '#DCFCE7', borderColor: '#86EFAC' }]}
+                        >
+                          <Text style={[styles.grcBtnText, { color: '#15803D' }]}>WhatsApp</Text>
+                        </TouchableOpacity>
+                      ) : null}
+                      <TouchableOpacity
+                        onPress={() => {
+                          setGuestName(g.name);
+                          setMobile(g.mobile);
+                          setEmail(g.email);
+                          setAddress(g.address);
+                          setCompanyName(g.companyName);
+                          setGstNumber(g.gstNumber);
+                          setSubMode('advance');
+                        }}
+                        style={styles.grcBtn}
+                      >
+                        <Text style={styles.grcBtnText}>Book Again</Text>
+                      </TouchableOpacity>
+                    </View>
+                  </View>
+                ))
+              )}
+            </View>
+          );
+        })()}
+
+        {/* Group, Corporate & Event / Banquet Bookings */}
+        {subMode === 'groups' && (() => {
+          const groupBookings = state.bookings.filter((b) => {
+            const isMultiRoom = Array.isArray(b.roomNumbers) && b.roomNumbers.length > 1;
+            const hasCorp = Boolean(b.companyName || b.gstNumber);
+            const src = String(b.bookingSource || '').toLowerCase();
+            const isGrpOrEvt =
+              isMultiRoom ||
+              hasCorp ||
+              src.includes('group') ||
+              src.includes('corporate') ||
+              src.includes('event') ||
+              src.includes('banquet');
+            if (!isGrpOrEvt) return false;
+            if (!matchesQuickDateFilter(b.checkInDate, dateFilter, fromDate, toDate)) return false;
+            if (searchQuery.trim()) {
+              return `${b.guestName} ${b.companyName || ''} ${b.roomNumber} ${b.mobile}`
+                .toLowerCase()
+                .includes(searchQuery.toLowerCase());
+            }
+            return true;
+          });
+          return (
+            <View style={styles.card}>
+              <Text style={styles.cardTitle}>
+                Group, Corporate &amp; Event Bookings ({groupBookings.length})
+              </Text>
+              <TouchableOpacity
+                onPress={() => {
+                  setBulkMode(true);
+                  setSubMode('advance');
+                }}
+                style={[styles.primaryActionBtn, { marginBottom: 10 }]}
+              >
+                <Text style={styles.primaryActionText}>+ New Multi-Room Group / Event Booking</Text>
+              </TouchableOpacity>
+              {groupBookings.length === 0 ? (
+                <Text style={styles.emptyText}>
+                  No group, corporate, or event bookings match this filter.
+                </Text>
+              ) : (
+                groupBookings.map((b) => (
+                  <View key={b.id} style={styles.inhouseRow}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.inhouseGuest}>
+                        {b.companyName || b.guestName} ({b.status})
+                      </Text>
+                      <Text style={styles.inhouseSub}>
+                        Rooms: {Array.isArray(b.roomNumbers) && b.roomNumbers.length > 0 ? b.roomNumbers.join(', ') : b.roomNumber} •{' '}
+                        {b.checkInDate} → {b.checkOutDate}
+                      </Text>
+                      <Text style={styles.inhouseDue}>
+                        Total ₹{Number(b.totalPayable ?? b.bookingAmount ?? 0).toLocaleString('en-IN')} •
+                        Paid ₹{Number(b.amountPaid ?? b.advanceAmount ?? 0).toLocaleString('en-IN')}
+                      </Text>
+                    </View>
+                  </View>
+                ))
+              )}
+            </View>
+          );
+        })()}
+
+        {/* Guest Self-Service & Digital Pre-Arrival QR Link */}
+        {subMode === 'selfservice' && (() => {
+          const selfServiceUrl = `https://directstay.online/self-checkin/${encodeURIComponent(
+            hotelProfile?.id || 'hotel'
+          )}`;
+          return (
+            <View style={styles.card}>
+              <Text style={styles.cardTitle}>Guest Self-Service &amp; Digital Pre-Arrival</Text>
+              <Text style={styles.inhouseSub}>
+                Share this link with incoming guests so they can submit ID details &amp; pre-arrival
+                preferences before reaching the front desk.
+              </Text>
+              <View
+                style={{
+                  backgroundColor: '#FAF7F0',
+                  borderWidth: 1,
+                  borderColor: '#E5DAC3',
+                  borderRadius: 10,
+                  padding: 10,
+                  marginVertical: 10,
+                }}
+              >
+                <Text style={{ fontSize: 12, fontWeight: '700', color: COLORS.espresso }}>
+                  {selfServiceUrl}
+                </Text>
+              </View>
+              <TouchableOpacity
+                onPress={() =>
+                  openWhatsAppSafe(
+                    hotelProfile?.phoneNumber || hotelProfile?.phone,
+                    `Complete your fast Digital Check-In at ${hotelProfile?.name || 'our hotel'}: ${selfServiceUrl}`
+                  )
+                }
+                style={[styles.primaryActionBtn, { backgroundColor: '#16A34A', borderColor: '#15803D' }]}
+              >
+                <Text style={[styles.primaryActionText, { color: '#FFFFFF' }]}>
+                  Send Self-Check-In Link via WhatsApp
+                </Text>
+              </TouchableOpacity>
+            </View>
+          );
+        })()}
+
+        {/* Due-Out Today & No-Show / Cancelled Register */}
+        {subMode === 'noshow' && (() => {
+          const dueOutList = activeInHouseList.filter((b) => b.checkOutDate <= todayStr);
+          const noShowList = state.bookings.filter(
+            (b) => b.status === 'Cancelled' || b.status === 'No Show'
+          );
+          return (
+            <>
+              <View style={styles.card}>
+                <Text style={styles.cardTitle}>Due-Out Today ({dueOutList.length})</Text>
+                {dueOutList.length === 0 ? (
+                  <Text style={styles.emptyText}>No rooms due for checkout today.</Text>
+                ) : (
+                  dueOutList.map((b) => (
+                    <View key={b.id} style={styles.inhouseRow}>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.inhouseGuest}>
+                          Rm {b.roomNumber} — {b.guestName}
+                        </Text>
+                        <Text style={styles.inhouseSub}>
+                          Check-Out: {b.checkOutDate} • Mobile: {b.mobile}
+                        </Text>
+                      </View>
+                      <TouchableOpacity
+                        onPress={() => openCheckoutModal(b)}
+                        style={styles.grcBtn}
+                      >
+                        <Text style={styles.grcBtnText}>Checkout</Text>
+                      </TouchableOpacity>
+                    </View>
+                  ))
+                )}
+              </View>
+              <View style={styles.card}>
+                <Text style={styles.cardTitle}>
+                  No-Show &amp; Cancelled Bookings ({noShowList.length})
+                </Text>
+                {noShowList.length === 0 ? (
+                  <Text style={styles.emptyText}>Zero no-shows or cancellations recorded.</Text>
+                ) : (
+                  noShowList.map((b) => (
+                    <View key={b.id} style={styles.inhouseRow}>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.inhouseGuest}>
+                          {b.guestName} • Rm {b.roomNumber}
+                        </Text>
+                        <Text style={styles.inhouseSub}>
+                          {b.checkInDate} → {b.checkOutDate} • {b.status}
+                        </Text>
+                      </View>
+                      <Text style={styles.inhouseDue}>
+                        ₹{Number(b.totalPayable ?? b.bookingAmount ?? 0).toLocaleString('en-IN')}
+                      </Text>
+                    </View>
+                  ))
+                )}
+              </View>
+            </>
+          );
+        })()}
       </ScrollView>
 
       {/* Water Bottle Calculation Modal (Quick Launch from In-House Card) */}

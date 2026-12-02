@@ -11,10 +11,12 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   LayoutDashboard,
+  CalendarDays,
   CalendarCheck2,
   ReceiptText,
   BedDouble,
   Sparkles,
+  Globe,
   Users,
   KeyRound,
   UtensilsCrossed,
@@ -50,9 +52,16 @@ export const ALL_ADMIN_MODULES: AdminModuleMeta[] = [
     Icon: LayoutDashboard,
   },
   {
+    id: 'stayOverview',
+    label: 'Stay Overview & Forecast',
+    subtitle: 'Room × Date Calendar Tape Chart & 14-Day Forecast',
+    section: 'CORE OPERATIONS',
+    Icon: CalendarDays,
+  },
+  {
     id: 'frontDesk',
-    label: 'Front Desk',
-    subtitle: 'Advance Booking, Check-In, In-House & Checkout',
+    label: 'Front Office (11 Tabs)',
+    subtitle: 'Bookings, Check-In, Guests, Groups, Self-Service & Due-Out',
     section: 'CORE OPERATIONS',
     Icon: CalendarCheck2,
   },
@@ -104,6 +113,13 @@ export const ALL_ADMIN_MODULES: AdminModuleMeta[] = [
     subtitle: 'Stock IN/OUT, Reorder Alerts, PO & Vendors',
     section: 'SERVICES & STORE',
     Icon: Boxes,
+  },
+  {
+    id: 'bookingEngine',
+    label: 'Direct Booking Engine',
+    subtitle: '0% Commission Link, Live Tariffs & Direct Bookings',
+    section: 'SERVICES & STORE',
+    Icon: Globe,
   },
   {
     id: 'otaManager',
