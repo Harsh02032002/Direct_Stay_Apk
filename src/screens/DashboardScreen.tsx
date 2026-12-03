@@ -19,7 +19,6 @@ import {
 import { usePms } from '../context/PmsContext';
 import { COLORS } from '../theme/colors';
 import { AdminModuleId } from '../types/pms';
-import { ALL_ADMIN_MODULES } from '../components/ModulesDrawerModal';
 import { daysRemainingSafe } from '../utils/iosPlatformHelpers';
 
 import type { FrontSubMode } from './FrontDeskScreen';
@@ -318,35 +317,6 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({ onNavigateModu
           </Text>
         </TouchableOpacity>
       </ScrollView>
-
-      {/* Quick Launch: All 17 Admin Sidebar Modules */}
-      <View style={styles.sectionCard}>
-        <View style={styles.sectionHeader}>
-          <Text style={styles.sectionTitle} numberOfLines={1}>
-            All Admin Panel Modules ({ALL_ADMIN_MODULES.length})
-          </Text>
-        </View>
-        <View style={styles.modulesGrid}>
-          {ALL_ADMIN_MODULES.filter((m) => m.id !== 'dashboard').map((mod) => {
-            const IconComp = mod.Icon;
-            return (
-              <TouchableOpacity
-                key={mod.id}
-                activeOpacity={0.82}
-                onPress={() => onNavigateModule(mod.id)}
-                style={styles.modTile}
-              >
-                <View style={styles.modIconBox}>
-                  <IconComp size={16} color={COLORS.goldDark} strokeWidth={2.2} />
-                </View>
-                <Text style={styles.modTileText} numberOfLines={2}>
-                  {mod.label}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
-        </View>
-      </View>
 
       {/* Live Room Status Strip */}
       <View style={styles.sectionCard}>
