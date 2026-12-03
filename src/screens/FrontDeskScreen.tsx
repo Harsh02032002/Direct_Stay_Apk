@@ -84,6 +84,9 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
     performCheckout,
     addWaterBottleLog,
     addExtraServiceCatalogItem,
+    cancelOrNoShowBooking,
+    transferGuestRoom,
+    extendGuestStay,
   } = usePms();
   const [subMode, setSubMode] = useState<FrontSubMode>(initialSubMode || 'checkin');
 
@@ -209,6 +212,10 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
 
   // Checkout Modal State
   const [checkoutTarget, setCheckoutTarget] = useState<Booking | null>(null);
+  const [transferTarget, setTransferTarget] = useState<Booking | null>(null);
+  const [transferRoomNo, setTransferRoomNo] = useState('');
+  const [extendTarget, setExtendTarget] = useState<Booking | null>(null);
+  const [extendOutDate, setExtendOutDate] = useState('');
   const [coExtraAmt, setCoExtraAmt] = useState('0');
   const [coDiscount, setCoDiscount] = useState('0');
   const [coWithGst, setCoWithGst] = useState(true);
@@ -1538,9 +1545,33 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
 
             {/* ============ STEP 4: GST MODE, DISCOUNT & PAYMENT SETTLEMENT ============ */}
             <View style={{ borderTopWidth: 1, borderTopColor: COLORS.border, paddingTop: 10, marginBottom: 8 }}>
-              <Text style={{ fontSize: 11, fontWeight: '800', color: COLORS.goldDark, letterSpacing: 0.7, marginBottom: 8 }}>
-                4. GST MODE, DISCOUNT &amp; PAYMENT
-              </Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
+                <Text style={{ fontSize: 11, fontWeight: '800', color: COLORS.goldDark, letterSpacing: 0.7 }}>
+                  4. GST MODE, DISCOUNT &amp; PAYMENT
+                </Text>
+                <TouchableOpacity
+                  onPress={() => {
+                    setRatePerNight('0');
+                    setGstMode('non_gst');
+                    setDiscountEnabled(false);
+                    setDiscount('0');
+                    setAdvanceAmt('0');
+                    Alert.alert('NC (Complimentary ₹0)', 'Room tariff set to ₹0 (No Charge / House-Use stay).');
+                  }}
+                  style={{
+                    paddingHorizontal: 10,
+                    paddingVertical: 5,
+                    borderRadius: 999,
+                    backgroundColor: '#FAF3E0',
+                    borderWidth: 1,
+                    borderColor: COLORS.gold,
+                  }}
+                >
+                  <Text style={{ fontSize: 10.5, fontWeight: '800', color: COLORS.espresso }}>
+                    NC (₹0)
+                  </Text>
+                </TouchableOpacity>
+              </View>
 
               {/* 3-Mode GST Selector (Matches Web /admin 1:1!) */}
               {subMode === 'checkin' && isCheckInLockedByInv ? (
@@ -1811,6 +1842,34 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
                       >
                         <Text style={[styles.checkoutBtnText, { color: '#FFF' }]}>Check-In</Text>
                       </TouchableOpacity>
+                      <TouchableOpacity
+                        onPress={() =>
+                          Alert.alert(
+                            'Booking Status',
+                            `Update ${b.guestName} (Rm ${b.roomNumber})?`,
+                            [
+                              { text: 'Keep', style: 'cancel' },
+                              {
+                                text: 'Mark No-Show',
+                                onPress: () => cancelOrNoShowBooking(b.id, 'No Show'),
+                              },
+                              {
+                                text: 'Cancel Booking',
+                                style: 'destructive',
+                                onPress: () => cancelOrNoShowBooking(b.id, 'Cancelled'),
+                              },
+                            ]
+                          )
+                        }
+                        style={[
+                          styles.grcBtn,
+                          { backgroundColor: COLORS.roseSoft, borderColor: COLORS.roseBorder },
+                        ]}
+                      >
+                        <Text style={[styles.grcBtnText, { color: COLORS.rose }]}>
+                          Cancel / No-Show
+                        </Text>
+                      </TouchableOpacity>
                     </View>
                   </View>
                 );
@@ -1903,6 +1962,33 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
                         >
                           <Droplets size={12} color={COLORS.blue} />
                           <Text style={styles.waterMiniBtnText}>Water</Text>
+                        </TouchableOpacity>
+
+                        <TouchableOpacity
+                          onPress={() => {
+                            const freeRm = state.rooms.find(
+                              (r) =>
+                                (r.status === 'Available' || r.status === 'Clean') &&
+                                r.number !== b.roomNumber
+                            );
+                            setTransferRoomNo(freeRm?.number || '');
+                            setTransferTarget(b);
+                          }}
+                          style={styles.grcBtn}
+                        >
+                          <Text style={styles.grcBtnText}>Transfer</Text>
+                        </TouchableOpacity>
+
+                        <TouchableOpacity
+                          onPress={() => {
+                            const nextDt = new Date(`${b.checkOutDate || todayStr}T00:00:00`);
+                            nextDt.setDate(nextDt.getDate() + 1);
+                            setExtendOutDate(nextDt.toISOString().slice(0, 10));
+                            setExtendTarget(b);
+                          }}
+                          style={styles.grcBtn}
+                        >
+                          <Text style={styles.grcBtnText}>Extend</Text>
                         </TouchableOpacity>
 
                         <TouchableOpacity
@@ -2525,6 +2611,131 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
                 <Text style={styles.primaryActionText}>Save to Room Folio</Text>
               </TouchableOpacity>
             </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Room Transfer Modal */}
+      <Modal visible={Boolean(transferTarget)} transparent animationType="fade">
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalSheet}>
+            {transferTarget && (
+              <>
+                <Text style={styles.cardTitle}>
+                  Room Transfer — {transferTarget.guestName} (From Rm {transferTarget.roomNumber})
+                </Text>
+                <Text style={styles.inputLabel}>Select New Available Room</Text>
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  style={{ marginBottom: 12 }}
+                >
+                  <View style={{ flexDirection: 'row', gap: 8 }}>
+                    {state.rooms
+                      .filter(
+                        (r) =>
+                          (r.status === 'Available' || r.status === 'Clean') &&
+                          r.number !== transferTarget.roomNumber
+                      )
+                      .map((r) => {
+                        const sel = transferRoomNo === r.number;
+                        return (
+                          <TouchableOpacity
+                            key={r.id}
+                            onPress={() => setTransferRoomNo(r.number)}
+                            style={[styles.roomChip, sel && styles.roomChipSelected]}
+                          >
+                            <Text style={[styles.roomChipNum, sel && { color: COLORS.espresso }]}>
+                              Rm {r.number}
+                            </Text>
+                            <Text style={[styles.roomChipSub, sel && { color: COLORS.espresso }]}>
+                              ₹{r.rate}
+                            </Text>
+                          </TouchableOpacity>
+                        );
+                      })}
+                  </View>
+                </ScrollView>
+                <View style={styles.twoCol}>
+                  <TouchableOpacity
+                    onPress={() => setTransferTarget(null)}
+                    style={styles.cancelModalBtn}
+                  >
+                    <Text style={styles.cancelModalText}>Cancel</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    onPress={async () => {
+                      if (!transferRoomNo) {
+                        Alert.alert('Select Room', 'Choose an available destination room.');
+                        return;
+                      }
+                      const res = await transferGuestRoom(transferTarget.id, transferRoomNo);
+                      if (!res.ok) {
+                        Alert.alert('Transfer Failed', res.error || 'Could not transfer room.');
+                      } else {
+                        Alert.alert(
+                          'Room Transferred',
+                          `${transferTarget.guestName} moved to Room ${transferRoomNo}.`
+                        );
+                        setTransferTarget(null);
+                      }
+                    }}
+                    style={[styles.primaryActionBtn, { flex: 1.5 }]}
+                  >
+                    <Text style={styles.primaryActionText}>Confirm Transfer</Text>
+                  </TouchableOpacity>
+                </View>
+              </>
+            )}
+          </View>
+        </View>
+      </Modal>
+
+      {/* Extend Stay Modal */}
+      <Modal visible={Boolean(extendTarget)} transparent animationType="fade">
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalSheet}>
+            {extendTarget && (
+              <>
+                <Text style={styles.cardTitle}>
+                  Extend Stay — {extendTarget.guestName} (Rm {extendTarget.roomNumber})
+                </Text>
+                <Text style={styles.inputLabel}>
+                  Current Checkout: {extendTarget.checkOutDate} → New Checkout (YYYY-MM-DD)
+                </Text>
+                <TextInput
+                  value={extendOutDate}
+                  onChangeText={setExtendOutDate}
+                  placeholder="YYYY-MM-DD"
+                  style={styles.input}
+                />
+                <View style={styles.twoCol}>
+                  <TouchableOpacity
+                    onPress={() => setExtendTarget(null)}
+                    style={styles.cancelModalBtn}
+                  >
+                    <Text style={styles.cancelModalText}>Cancel</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    onPress={async () => {
+                      const res = await extendGuestStay(extendTarget.id, extendOutDate.trim());
+                      if (!res.ok) {
+                        Alert.alert('Invalid Date', res.error || 'Check date format YYYY-MM-DD.');
+                      } else {
+                        Alert.alert(
+                          'Stay Extended',
+                          `Checkout updated to ${extendOutDate.trim()} & synced live.`
+                        );
+                        setExtendTarget(null);
+                      }
+                    }}
+                    style={[styles.primaryActionBtn, { flex: 1.5 }]}
+                  >
+                    <Text style={styles.primaryActionText}>Save Extension</Text>
+                  </TouchableOpacity>
+                </View>
+              </>
+            )}
           </View>
         </View>
       </Modal>

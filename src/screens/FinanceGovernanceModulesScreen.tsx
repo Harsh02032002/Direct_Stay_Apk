@@ -79,8 +79,13 @@ export const FinanceGovernanceModulesScreen: React.FC<Props> = ({ moduleId }) =>
     hotelProfile,
     addStaffMember,
     toggleStaffStatus,
+    updateStaffMember,
     addExpenseEntry,
     addPettyCashEntry,
+    addFinanceVoucher,
+    addCashBankAccount,
+    addOwnerPayment,
+    addStaffReimbursement,
     addDailyClosing,
     updateHotelProfileSettings,
     submitMembershipRenewal,
@@ -128,6 +133,29 @@ export const FinanceGovernanceModulesScreen: React.FC<Props> = ({ moduleId }) =>
   const [pcType, setPcType] = useState<'IN' | 'OUT'>('OUT');
   const [pcPart, setPcPart] = useState('');
   const [pcAmt, setPcAmt] = useState('');
+  const [vType, setVType] = useState<'Payment' | 'Receipt'>('Payment');
+  const [vParty, setVParty] = useState('');
+  const [vAmt, setVAmt] = useState('');
+  const [vMode, setVMode] = useState('Cash');
+  const [vNarr, setVNarr] = useState('');
+  const [cbName, setCbName] = useState('');
+  const [cbType, setCbType] = useState('Bank');
+  const [cbNum, setCbNum] = useState('');
+  const [cbBal, setCbBal] = useState('0');
+  const [ownName, setOwnName] = useState('Director / Owner');
+  const [ownAmt, setOwnAmt] = useState('');
+  const [ownMode, setOwnMode] = useState('Cash');
+  const [rmbStaff, setRmbStaff] = useState('');
+  const [rmbTitle, setRmbTitle] = useState('');
+  const [rmbAmt, setRmbAmt] = useState('');
+  const [cfgTab, setCfgTab] = useState<
+    'all' | 'properties' | 'tax' | 'payment_mode' | 'whatsapp' | 'shift' | 'coupons' | 'master'
+  >('all');
+  const [waTemplate, setWaTemplate] = useState(
+    'Namaste {{guestName}}, thank you for choosing {{hotelName}}! Room {{roomNumber}} is confirmed.'
+  );
+  const [couponCode, setCouponCode] = useState('');
+  const [couponPct, setCouponPct] = useState('10');
 
   // Reports: Complete 5-Tab /admin Reports & Night Audit
   const [repTab, setRepTab] = useState<'daily' | 'arrivals' | 'gst' | 'dues' | 'nightaudit'>('daily');
@@ -523,9 +551,15 @@ export const FinanceGovernanceModulesScreen: React.FC<Props> = ({ moduleId }) =>
                         {(['Present', 'Half-Day', 'Absent'] as const).map((st) => (
                           <TouchableOpacity
                             key={st}
-                            onPress={() =>
-                              setAttendanceMap((prev) => ({ ...prev, [s.id]: st }))
-                            }
+                            onPress={async () => {
+                              setAttendanceMap((prev) => ({ ...prev, [s.id]: st }));
+                              const todayKey = new Date().toISOString().slice(0, 10);
+                              const prevHist = ((s as any).attendanceHistory || {}) as Record<string, string>;
+                              await updateStaffMember(s.id, {
+                                attendanceHistory: { ...prevHist, [todayKey]: st },
+                                lastAttendanceStatus: st,
+                              });
+                            }}
                             style={[
                               styles.statusChip,
                               {
@@ -576,11 +610,24 @@ export const FinanceGovernanceModulesScreen: React.FC<Props> = ({ moduleId }) =>
                         {(s as any).shiftTiming || '09:00 AM – 06:00 PM (9h) • Mon-Sat'}
                       </Text>
                     </View>
-                    <View style={[styles.statusChip, { backgroundColor: COLORS.blueSoft }]}>
+                    <TouchableOpacity
+                      onPress={async () => {
+                        const shifts = [
+                          '08:00 AM – 04:00 PM (Morning)',
+                          '09:00 AM – 06:00 PM (General)',
+                          '02:00 PM – 10:00 PM (Evening)',
+                          '10:00 PM – 06:00 AM (Night)',
+                        ];
+                        const cur = (s as any).shiftTiming || shifts[1];
+                        const nextShift = shifts[(shifts.indexOf(cur) + 1) % shifts.length];
+                        await updateStaffMember(s.id, { shiftTiming: nextShift });
+                      }}
+                      style={[styles.statusChip, { backgroundColor: COLORS.blueSoft }]}
+                    >
                       <Text style={{ fontSize: 10.5, fontWeight: '800', color: COLORS.blue }}>
-                        {s.status || 'Active'}
+                        Cycle Shift ↻
                       </Text>
-                    </View>
+                    </TouchableOpacity>
                   </View>
                 ))
               )}
@@ -1278,6 +1325,48 @@ export const FinanceGovernanceModulesScreen: React.FC<Props> = ({ moduleId }) =>
                   </View>
                 ))}
               </ScrollView>
+              <TextInput
+                value={cbName}
+                onChangeText={setCbName}
+                placeholder="Account Name (e.g. ICICI Current A/c or Counter Cash)"
+                style={styles.input}
+              />
+              <View style={styles.twoCol}>
+                <TextInput
+                  value={cbNum}
+                  onChangeText={setCbNum}
+                  placeholder="A/c Last 4 / UPI ID"
+                  style={[styles.input, { flex: 1 }]}
+                />
+                <TextInput
+                  value={cbBal}
+                  onChangeText={setCbBal}
+                  keyboardType="numeric"
+                  placeholder="Opening ₹"
+                  style={[styles.input, { flex: 0.8 }]}
+                />
+              </View>
+              <TouchableOpacity
+                onPress={async () => {
+                  if (!cbName.trim()) {
+                    Alert.alert('Missing Account', 'Enter account name.');
+                    return;
+                  }
+                  await addCashBankAccount({
+                    accountName: cbName.trim(),
+                    accountType: cbType,
+                    accountNumber: cbNum.trim(),
+                    balance: Number(cbBal) || 0,
+                  });
+                  setCbName('');
+                  setCbNum('');
+                  setCbBal('0');
+                  Alert.alert('Saved', 'Cash/Bank account saved & synced live.');
+                }}
+                style={[styles.primaryBtn, { marginBottom: 10 }]}
+              >
+                <Text style={styles.primaryBtnText}>+ Add Cash / Bank Account</Text>
+              </TouchableOpacity>
               {state.cashBankAccounts.length === 0 ? (
                 <Text style={styles.emptyText}>No custom bank accounts added yet — live Cash/UPI/Card/Bank buckets shown above.</Text>
               ) : (
@@ -1301,6 +1390,69 @@ export const FinanceGovernanceModulesScreen: React.FC<Props> = ({ moduleId }) =>
               <Text style={styles.cardTitle}>
                 Payment &amp; Receipt Vouchers ({state.vouchers.length})
               </Text>
+              <View style={[styles.twoCol, { marginBottom: 8 }]}>
+                {(['Payment', 'Receipt'] as const).map((vt) => (
+                  <TouchableOpacity
+                    key={vt}
+                    onPress={() => setVType(vt)}
+                    style={[
+                      styles.modePill,
+                      vType === vt && { backgroundColor: COLORS.gold, borderColor: COLORS.goldDark },
+                    ]}
+                  >
+                    <Text style={styles.modePillText}>{vt} Voucher</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+              <TextInput
+                value={vParty}
+                onChangeText={setVParty}
+                placeholder="Party / Vendor / Guest Name"
+                style={styles.input}
+              />
+              <View style={styles.twoCol}>
+                <TextInput
+                  value={vAmt}
+                  onChangeText={setVAmt}
+                  keyboardType="numeric"
+                  placeholder="Amount (₹)"
+                  style={[styles.input, { flex: 1 }]}
+                />
+                <TextInput
+                  value={vMode}
+                  onChangeText={setVMode}
+                  placeholder="Mode (Cash/UPI/Bank)"
+                  style={[styles.input, { flex: 1 }]}
+                />
+              </View>
+              <TextInput
+                value={vNarr}
+                onChangeText={setVNarr}
+                placeholder="Narration / Remarks"
+                style={styles.input}
+              />
+              <TouchableOpacity
+                onPress={async () => {
+                  if (!vParty.trim() || !Number(vAmt)) {
+                    Alert.alert('Missing Details', 'Enter party name and valid amount.');
+                    return;
+                  }
+                  await addFinanceVoucher({
+                    voucherType: vType,
+                    partyName: vParty.trim(),
+                    amount: Number(vAmt),
+                    paymentMode: vMode.trim() || 'Cash',
+                    narration: vNarr.trim() || `${vType} voucher`,
+                  });
+                  setVParty('');
+                  setVAmt('');
+                  setVNarr('');
+                  Alert.alert('Voucher Saved', `${vType} voucher synced live.`);
+                }}
+                style={[styles.primaryBtn, { marginBottom: 10 }]}
+              >
+                <Text style={styles.primaryBtnText}>+ Save {vType} Voucher & Sync</Text>
+              </TouchableOpacity>
               {state.vouchers.length === 0 ? (
                 <Text style={styles.emptyText}>No vouchers recorded yet.</Text>
               ) : (
@@ -1354,6 +1506,82 @@ export const FinanceGovernanceModulesScreen: React.FC<Props> = ({ moduleId }) =>
                 <Text style={styles.cardTitle}>
                   Owner Payments ({state.ownerPayments.length}) &amp; Staff Reimbursements ({state.reimbursements.length})
                 </Text>
+                <View style={styles.twoCol}>
+                  <TextInput
+                    value={ownName}
+                    onChangeText={setOwnName}
+                    placeholder="Owner / Director Name"
+                    style={[styles.input, { flex: 1.2 }]}
+                  />
+                  <TextInput
+                    value={ownAmt}
+                    onChangeText={setOwnAmt}
+                    keyboardType="numeric"
+                    placeholder="Owner ₹"
+                    style={[styles.input, { flex: 0.8 }]}
+                  />
+                </View>
+                <TouchableOpacity
+                  onPress={async () => {
+                    if (!Number(ownAmt)) {
+                      Alert.alert('Enter Amount', 'Enter a valid owner payout amount.');
+                      return;
+                    }
+                    await addOwnerPayment({
+                      recipientName: ownName.trim() || 'Hotel Owner',
+                      category: 'Owner Withdrawal',
+                      amount: Number(ownAmt),
+                      paymentMode: ownMode,
+                    });
+                    setOwnAmt('');
+                    Alert.alert('Recorded', 'Owner/Director payment synced live.');
+                  }}
+                  style={[styles.primaryBtn, { marginBottom: 10 }]}
+                >
+                  <Text style={styles.primaryBtnText}>+ Record Owner / Director Payout</Text>
+                </TouchableOpacity>
+                <View style={styles.twoCol}>
+                  <TextInput
+                    value={rmbStaff}
+                    onChangeText={setRmbStaff}
+                    placeholder="Staff Name"
+                    style={[styles.input, { flex: 1 }]}
+                  />
+                  <TextInput
+                    value={rmbAmt}
+                    onChangeText={setRmbAmt}
+                    keyboardType="numeric"
+                    placeholder="Reimb. ₹"
+                    style={[styles.input, { flex: 0.7 }]}
+                  />
+                </View>
+                <TextInput
+                  value={rmbTitle}
+                  onChangeText={setRmbTitle}
+                  placeholder="Reimbursement Reason (e.g. Market vegetables / diesel)"
+                  style={styles.input}
+                />
+                <TouchableOpacity
+                  onPress={async () => {
+                    if (!rmbStaff.trim() || !Number(rmbAmt)) {
+                      Alert.alert('Missing Details', 'Enter staff name and amount.');
+                      return;
+                    }
+                    await addStaffReimbursement({
+                      staffName: rmbStaff.trim(),
+                      title: rmbTitle.trim() || 'Staff Reimbursement',
+                      amount: Number(rmbAmt),
+                      paymentMode: 'Cash',
+                    });
+                    setRmbStaff('');
+                    setRmbTitle('');
+                    setRmbAmt('');
+                    Alert.alert('Recorded', 'Staff reimbursement synced live.');
+                  }}
+                  style={[styles.primaryBtn, { marginBottom: 10 }]}
+                >
+                  <Text style={styles.primaryBtnText}>+ Record Staff Reimbursement</Text>
+                </TouchableOpacity>
                 {state.ownerPayments.length === 0 && state.reimbursements.length === 0 ? (
                   <Text style={styles.emptyText}>No owner draws or staff reimbursements recorded.</Text>
                 ) : (
@@ -1799,12 +2027,114 @@ export const FinanceGovernanceModulesScreen: React.FC<Props> = ({ moduleId }) =>
   const daysRemaining = daysRemainingSafe(hotelProfile?.subscriptionEndDate);
 
   return (
-    <ScrollView
-      style={styles.root}
-      contentContainerStyle={styles.scroll}
-      keyboardShouldPersistTaps="handled"
-      keyboardDismissMode="on-drag"
-    >
+    <View style={styles.root}>
+      <SubTabStrip
+        activeId={cfgTab}
+        onSelect={(id) => setCfgTab(id as any)}
+        tabs={[
+          { id: 'all', label: 'All Settings' },
+          { id: 'properties', label: 'Properties & Plan' },
+          { id: 'tax', label: 'Tax Setup' },
+          { id: 'payment_mode', label: 'Payment Mode' },
+          { id: 'whatsapp', label: 'WhatsApp' },
+          { id: 'shift', label: 'Shift Setup' },
+          { id: 'coupons', label: 'Coupons' },
+          { id: 'master', label: 'Master Setup' },
+        ]}
+      />
+      <ScrollView
+        style={styles.root}
+        contentContainerStyle={styles.scroll}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+      >
+        {(cfgTab === 'whatsapp' || cfgTab === 'all') && (
+          <View style={styles.card}>
+            <Text style={styles.cardTitle}>WhatsApp Automation &amp; Message Templates</Text>
+            <Text style={[styles.rowSub, { marginBottom: 6 }]}>
+              Support Number: +{waDigits} • Auto-formatted booking &amp; invoice alerts
+            </Text>
+            <TextInput
+              value={waTemplate}
+              onChangeText={setWaTemplate}
+              multiline
+              style={[styles.input, { height: 70, paddingVertical: 8, textAlignVertical: 'top' }]}
+            />
+            <TouchableOpacity
+              onPress={async () => {
+                await updateHotelProfileSettings({ ...(hotelProfile || {}), whatsappTemplate: waTemplate } as any);
+                Alert.alert('Saved', 'WhatsApp template synced live.');
+              }}
+              style={styles.primaryBtn}
+            >
+              <Text style={styles.primaryBtnText}>Save WhatsApp Template</Text>
+            </TouchableOpacity>
+          </View>
+        )}
+
+        {(cfgTab === 'coupons' || cfgTab === 'all') && (
+          <View style={styles.card}>
+            <Text style={styles.cardTitle}>Promo Coupons &amp; Direct Discounts</Text>
+            <View style={styles.twoCol}>
+              <TextInput
+                value={couponCode}
+                onChangeText={setCouponCode}
+                placeholder="Code (e.g. DIRECT10)"
+                style={[styles.input, { flex: 1.2 }]}
+              />
+              <TextInput
+                value={couponPct}
+                onChangeText={setCouponPct}
+                keyboardType="numeric"
+                placeholder="Off %"
+                style={[styles.input, { flex: 0.7 }]}
+              />
+            </View>
+            <TouchableOpacity
+              onPress={async () => {
+                if (!couponCode.trim()) {
+                  Alert.alert('Enter Code', 'Enter a coupon code.');
+                  return;
+                }
+                const prevCoupons = Array.isArray((hotelProfile as any)?.coupons)
+                  ? (hotelProfile as any).coupons
+                  : [];
+                await updateHotelProfileSettings({
+                  ...(hotelProfile || {}),
+                  coupons: [
+                    { id: `CPN-${Date.now()}`, code: couponCode.trim().toUpperCase(), discountPct: Number(couponPct) || 10, active: true },
+                    ...prevCoupons,
+                  ],
+                } as any);
+                setCouponCode('');
+                Alert.alert('Coupon Saved', 'Promo coupon synced live.');
+              }}
+              style={styles.primaryBtn}
+            >
+              <Text style={styles.primaryBtnText}>+ Add Promo Coupon</Text>
+            </TouchableOpacity>
+          </View>
+        )}
+
+        {(cfgTab === 'payment_mode' || cfgTab === 'shift' || cfgTab === 'master') && (
+          <View style={styles.card}>
+            <Text style={styles.cardTitle}>
+              {cfgTab === 'payment_mode'
+                ? 'Active Payment Modes & UPI'
+                : cfgTab === 'shift'
+                ? 'Reception Shift & Check-In Timings'
+                : 'Master Setup & Property Defaults'}
+            </Text>
+            <Text style={styles.rowSub}>
+              {cfgTab === 'payment_mode'
+                ? `Active Modes: Cash, UPI (${upiId}), Credit/Debit Card, Bank Transfer (NEFT/IMPS), Corporate Direct Bill.`
+                : cfgTab === 'shift'
+                ? `Check-In: ${profCheckInTime} • Check-Out: ${profCheckOutTime} • Reception Shifts: Morning (8-4), Evening (2-10), Night (10-6).`
+                : `Invoice Prefix: ${profInvPrefix} • GRC Prefix: ${profGrcPrefix} • Water Bottle Rate: ₹${profWaterBottleRate} • Room GST: ${profRoomGstRate}% • Food GST: ${profFoodGstRate}%.`}
+            </Text>
+          </View>
+        )}
+
       {/* DirectStay SaaS Membership, Direct UPI Renewal & WhatsApp Support */}
       <View style={[styles.card, { borderColor: COLORS.emerald }]}>
         <Text style={styles.cardTitle}>SaaS Membership &amp; Direct UPI Renewal</Text>
@@ -2270,6 +2600,7 @@ export const FinanceGovernanceModulesScreen: React.FC<Props> = ({ moduleId }) =>
         </TouchableOpacity>
       </View>
     </ScrollView>
+    </View>
   );
 };
 

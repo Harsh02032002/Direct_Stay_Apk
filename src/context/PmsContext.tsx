@@ -266,6 +266,53 @@ interface PmsContextValue {
     salary: number;
   }) => Promise<void>;
   toggleStaffStatus: (staffId: string) => Promise<void>;
+  updateStaffMember: (staffId: string, patch: Record<string, any>) => Promise<void>;
+  cancelOrNoShowBooking: (
+    bookingId: string,
+    nextStatus: 'Cancelled' | 'No Show',
+    reason?: string
+  ) => Promise<{ ok: boolean; error?: string }>;
+  transferGuestRoom: (
+    bookingId: string,
+    newRoomNumber: string,
+    newRate?: number
+  ) => Promise<{ ok: boolean; error?: string }>;
+  extendGuestStay: (
+    bookingId: string,
+    newCheckOutDate: string
+  ) => Promise<{ ok: boolean; error?: string }>;
+  addCashBankAccount: (input: {
+    accountName: string;
+    accountType: string;
+    bankName?: string;
+    accountNumber?: string;
+    balance: number;
+  }) => Promise<void>;
+  addOwnerPayment: (input: {
+    recipientName: string;
+    category: string;
+    amount: number;
+    paymentMode: string;
+    notes?: string;
+  }) => Promise<void>;
+  addStaffReimbursement: (input: {
+    staffName: string;
+    title: string;
+    amount: number;
+    paymentMode: string;
+  }) => Promise<void>;
+  updatePosOrderStatus: (orderId: string, status: string) => Promise<void>;
+  addPosAdvanceBooking: (input: {
+    guestName: string;
+    phone: string;
+    eventDate: string;
+    guestsCount: number;
+    menuSummary: string;
+    totalAmount: number;
+    advanceAmount: number;
+    paymentMethod: string;
+  }) => Promise<void>;
+  updateRoomAmenities: (roomId: string, amenities: string[]) => Promise<void>;
   updateHotelProfileSettings: (patch: Partial<HotelProfile>) => Promise<void>;
   submitMembershipRenewal: (payload: Record<string, any>) => Promise<{ ok: boolean; renewalRequest?: any; error?: string }>;
   markAllNotificationsRead: () => Promise<void>;
@@ -2046,6 +2093,251 @@ export const PmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     await syncLiveHotelDataApi(session, { staff: next });
   };
 
+  const updateStaffMember: PmsContextValue['updateStaffMember'] = async (staffId, patch) => {
+    if (!session) return;
+    const next = state.staff.map((s) => (s.id === staffId ? { ...s, ...patch } : s));
+    setState((prev) => ({ ...prev, staff: next }));
+    await syncLiveHotelDataApi(session, { staff: next });
+  };
+
+  const cancelOrNoShowBooking: PmsContextValue['cancelOrNoShowBooking'] = async (
+    bookingId,
+    nextStatus,
+    reason
+  ) => {
+    if (!session) return { ok: false, error: 'Not authenticated' };
+    const target = state.bookings.find((b) => b.id === bookingId);
+    if (!target) return { ok: false, error: 'Booking not found' };
+    const nextBookings = state.bookings.map((b) =>
+      b.id === bookingId
+        ? {
+            ...b,
+            status: nextStatus,
+            notes: reason ? `${b.notes ? `${b.notes} | ` : ''}${nextStatus}: ${reason}` : b.notes,
+          }
+        : b
+    );
+    const affectedRooms = new Set(
+      (Array.isArray(target.roomNumbers) && target.roomNumbers.length > 0
+        ? target.roomNumbers
+        : [target.roomNumber]
+      ).map(String)
+    );
+    const nextRooms = state.rooms.map((r) =>
+      affectedRooms.has(String(r.number)) && r.status === 'Reserved'
+        ? { ...r, status: 'Available' as RoomStatus }
+        : r
+    );
+    const nextAudits = [
+      {
+        id: `AUD-${Date.now()}`,
+        hotelId: session.hotelId,
+        action: `Booking ${nextStatus}`,
+        performedBy: session.username,
+        details: `${target.guestName} (Rm ${target.roomNumber}) marked ${nextStatus}${reason ? ` — ${reason}` : ''}`,
+        dateTime: new Date().toISOString(),
+      },
+      ...state.auditLogs,
+    ];
+    setState((prev) => ({
+      ...prev,
+      bookings: nextBookings,
+      rooms: nextRooms,
+      auditLogs: nextAudits,
+    }));
+    await syncLiveHotelDataApi(session, {
+      bookings: nextBookings,
+      rooms: nextRooms,
+      auditLogs: nextAudits,
+    });
+    return { ok: true };
+  };
+
+  const transferGuestRoom: PmsContextValue['transferGuestRoom'] = async (
+    bookingId,
+    newRoomNumber,
+    newRate
+  ) => {
+    if (!session) return { ok: false, error: 'Not authenticated' };
+    const target = state.bookings.find((b) => b.id === bookingId);
+    if (!target) return { ok: false, error: 'Active stay not found' };
+    const destRoom = state.rooms.find((r) => String(r.number) === String(newRoomNumber));
+    if (!destRoom) return { ok: false, error: `Room ${newRoomNumber} not found` };
+    const oldRoomNo = String(target.roomNumber);
+    const resolvedRate = Number(newRate) > 0 ? Number(newRate) : Number(destRoom.rate || 0);
+
+    const nextBookings = state.bookings.map((b) =>
+      b.id === bookingId
+        ? {
+            ...b,
+            roomNumber: destRoom.number,
+            roomNumbers: [destRoom.number],
+            roomType: destRoom.category || b.roomType,
+          }
+        : b
+    );
+    const nextCheckins = state.checkins.map((c) =>
+      c.bookingId === bookingId || c.id === bookingId
+        ? {
+            ...c,
+            roomNumber: destRoom.number,
+            roomType: destRoom.category || c.roomType,
+            roomRate: resolvedRate > 0 ? resolvedRate : c.roomRate,
+          }
+        : c
+    );
+    const nextRooms = state.rooms.map((r) => {
+      if (String(r.number) === oldRoomNo) return { ...r, status: 'Dirty' as RoomStatus };
+      if (String(r.number) === String(destRoom.number))
+        return { ...r, status: 'Occupied' as RoomStatus };
+      return r;
+    });
+    const nextAudits = [
+      {
+        id: `AUD-${Date.now()}`,
+        hotelId: session.hotelId,
+        action: 'Room Transfer',
+        performedBy: session.username,
+        details: `Transferred ${target.guestName} from Rm ${oldRoomNo} → Rm ${destRoom.number}`,
+        dateTime: new Date().toISOString(),
+      },
+      ...state.auditLogs,
+    ];
+    setState((prev) => ({
+      ...prev,
+      bookings: nextBookings,
+      checkins: nextCheckins,
+      rooms: nextRooms,
+      auditLogs: nextAudits,
+    }));
+    await syncLiveHotelDataApi(session, {
+      bookings: nextBookings,
+      checkins: nextCheckins,
+      rooms: nextRooms,
+      auditLogs: nextAudits,
+    });
+    return { ok: true };
+  };
+
+  const extendGuestStay: PmsContextValue['extendGuestStay'] = async (
+    bookingId,
+    newCheckOutDate
+  ) => {
+    if (!session) return { ok: false, error: 'Not authenticated' };
+    const target = state.bookings.find((b) => b.id === bookingId);
+    if (!target) return { ok: false, error: 'Stay not found' };
+    const d1 = new Date(`${target.checkInDate}T00:00:00`).getTime();
+    const d2 = new Date(`${newCheckOutDate}T00:00:00`).getTime();
+    const nextNights = Math.max(1, Math.round((d2 - d1) / 86400000));
+    if (!Number.isFinite(d2) || d2 <= d1) {
+      return { ok: false, error: 'New checkout date must be after check-in date.' };
+    }
+    const nextBookings = state.bookings.map((b) =>
+      b.id === bookingId ? { ...b, checkOutDate: newCheckOutDate, nights: nextNights } : b
+    );
+    const nextCheckins = state.checkins.map((c) =>
+      c.bookingId === bookingId || c.id === bookingId
+        ? { ...c, checkOutDate: newCheckOutDate, nights: nextNights }
+        : c
+    );
+    setState((prev) => ({ ...prev, bookings: nextBookings, checkins: nextCheckins }));
+    await syncLiveHotelDataApi(session, { bookings: nextBookings, checkins: nextCheckins });
+    return { ok: true };
+  };
+
+  const addCashBankAccount: PmsContextValue['addCashBankAccount'] = async (input) => {
+    if (!session) return;
+    const item = {
+      id: `CBA-${Date.now()}`,
+      hotelId: session.hotelId,
+      accountName: input.accountName.trim(),
+      accountType: input.accountType || 'Bank',
+      bankName: input.bankName?.trim() || '',
+      accountNumber: input.accountNumber?.trim() || '',
+      balance: r2(Number(input.balance) || 0),
+    };
+    const next = [item, ...state.cashBankAccounts];
+    setState((prev) => ({ ...prev, cashBankAccounts: next }));
+    await syncLiveHotelDataApi(session, { cashBankAccounts: next });
+  };
+
+  const addOwnerPayment: PmsContextValue['addOwnerPayment'] = async (input) => {
+    if (!session) return;
+    const item = {
+      id: `OWN-${Date.now()}`,
+      hotelId: session.hotelId,
+      recipientName: input.recipientName.trim() || 'Hotel Owner',
+      category: input.category || 'Owner Withdrawal',
+      amount: r2(Number(input.amount) || 0),
+      paymentMode: input.paymentMode || 'Cash',
+      paymentMethod: input.paymentMode || 'Cash',
+      notes: input.notes?.trim() || '',
+      date: new Date().toISOString().slice(0, 10),
+      status: 'Completed',
+    };
+    const next = [item, ...state.ownerPayments];
+    setState((prev) => ({ ...prev, ownerPayments: next }));
+    await syncLiveHotelDataApi(session, { ownerPayments: next });
+  };
+
+  const addStaffReimbursement: PmsContextValue['addStaffReimbursement'] = async (input) => {
+    if (!session) return;
+    const item = {
+      id: `RMB-${Date.now()}`,
+      hotelId: session.hotelId,
+      staffName: input.staffName.trim(),
+      title: input.title.trim(),
+      amount: r2(Number(input.amount) || 0),
+      paymentMode: input.paymentMode || 'Cash',
+      date: new Date().toISOString().slice(0, 10),
+      status: 'Paid',
+    };
+    const next = [item, ...state.reimbursements];
+    setState((prev) => ({ ...prev, reimbursements: next }));
+    await syncLiveHotelDataApi(session, { reimbursements: next });
+  };
+
+  const updatePosOrderStatus: PmsContextValue['updatePosOrderStatus'] = async (
+    orderId,
+    status
+  ) => {
+    if (!session) return;
+    const next = state.posOrders.map((o) => (o.id === orderId ? { ...o, status } : o));
+    setState((prev) => ({ ...prev, posOrders: next }));
+    await syncLiveHotelDataApi(session, { posOrders: next });
+  };
+
+  const addPosAdvanceBooking: PmsContextValue['addPosAdvanceBooking'] = async (input) => {
+    if (!session) return;
+    const tot = r2(Number(input.totalAmount) || 0);
+    const adv = r2(Number(input.advanceAmount) || 0);
+    const item = {
+      id: `POSADV-${Date.now()}`,
+      hotelId: session.hotelId,
+      guestName: input.guestName.trim(),
+      phone: input.phone.trim(),
+      eventDate: input.eventDate || new Date().toISOString().slice(0, 10),
+      bookingDate: new Date().toISOString().slice(0, 10),
+      guestsCount: Math.max(1, Number(input.guestsCount) || 1),
+      menuSummary: input.menuSummary.trim() || 'Custom F&B Order',
+      totalAmount: tot,
+      advanceAmount: adv,
+      balanceAmount: r2(Math.max(0, tot - adv)),
+      paymentMethod: input.paymentMethod || 'UPI',
+      status: 'Confirmed',
+    };
+    const next = [item, ...state.posAdvanceBookings];
+    setState((prev) => ({ ...prev, posAdvanceBookings: next }));
+    await syncLiveHotelDataApi(session, { posAdvanceBookings: next });
+  };
+
+  const updateRoomAmenities: PmsContextValue['updateRoomAmenities'] = async (roomId, amenities) => {
+    if (!session) return;
+    const next = state.rooms.map((r) => (r.id === roomId ? { ...r, amenities } : r));
+    setState((prev) => ({ ...prev, rooms: next }));
+    await syncLiveHotelDataApi(session, { rooms: next });
+  };
+
   const updateHotelProfileSettings: PmsContextValue['updateHotelProfileSettings'] = async (
     patch
   ) => {
@@ -2106,6 +2398,16 @@ export const PmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         addExtraServiceCatalogItem,
         addStaffMember,
         toggleStaffStatus,
+        updateStaffMember,
+        cancelOrNoShowBooking,
+        transferGuestRoom,
+        extendGuestStay,
+        addCashBankAccount,
+        addOwnerPayment,
+        addStaffReimbursement,
+        updatePosOrderStatus,
+        addPosAdvanceBooking,
+        updateRoomAmenities,
         updateHotelProfileSettings,
         submitMembershipRenewal,
         markAllNotificationsRead,

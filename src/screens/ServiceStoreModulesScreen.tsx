@@ -31,6 +31,8 @@ export const ServiceStoreModulesScreen: React.FC<Props> = ({ moduleId }) => {
     updateRoomStatusOrRate,
     createPosOrder,
     addPosMenuItem,
+    updatePosOrderStatus,
+    addPosAdvanceBooking,
     addInventoryProduct,
     adjustInventoryStock,
     addInventoryPurchase,
@@ -59,8 +61,17 @@ export const ServiceStoreModulesScreen: React.FC<Props> = ({ moduleId }) => {
   const [lfItem, setLfItem] = useState('');
   const [lfRoom, setLfRoom] = useState('101');
 
-  // POS state
-  const [posTab, setPosTab] = useState<'terminal' | 'orders' | 'menu'>('terminal');
+  // POS state (Complete 7-Tab POS Terminal: Billing, KDS, Orders, Advance Food, Menu, QR, Summary)
+  const [posTab, setPosTab] = useState<
+    'terminal' | 'kds' | 'orders' | 'advance_food' | 'menu' | 'qr' | 'summary'
+  >('terminal');
+  const [advGuest, setAdvGuest] = useState('');
+  const [advPhone, setAdvPhone] = useState('');
+  const [advDate, setAdvDate] = useState(new Date().toISOString().slice(0, 10));
+  const [advPax, setAdvPax] = useState('10');
+  const [advMenu, setAdvMenu] = useState('');
+  const [advTotal, setAdvTotal] = useState('');
+  const [advPaid, setAdvPaid] = useState('');
   const [cart, setCart] = useState<Record<string, number>>({});
   const [posRoom, setPosRoom] = useState(state.rooms[0]?.number || '101');
   const [postToRoom, setPostToRoom] = useState(true);
@@ -544,8 +555,16 @@ export const ServiceStoreModulesScreen: React.FC<Props> = ({ moduleId }) => {
           onSelect={(id) => setPosTab(id as any)}
           tabs={[
             { id: 'terminal', label: 'POS Billing / KOT', Icon: UtensilsCrossed },
+            {
+              id: 'kds',
+              label: 'Kitchen KDS',
+              count: state.posOrders.filter((o) => o.status !== 'Served' && o.status !== 'Paid').length,
+            },
             { id: 'orders', label: 'Food Orders', count: state.posOrders.length },
+            { id: 'advance_food', label: 'Advance Food', count: state.posAdvanceBookings.length },
             { id: 'menu', label: 'Menu Master', count: cleanPosItems.length },
+            { id: 'qr', label: 'Digital Menu QR' },
+            { id: 'summary', label: 'F&B Sales' },
           ]}
         />
         {posTab === 'orders' && (
@@ -831,6 +850,204 @@ export const ServiceStoreModulesScreen: React.FC<Props> = ({ moduleId }) => {
               )}
             </View>
           )}
+
+          {posTab === 'kds' && (
+            <View style={styles.card}>
+              <Text style={styles.cardTitle}>Live Kitchen Display System (KDS / KOT)</Text>
+              {state.posOrders.filter((o) => o.status !== 'Served' && o.status !== 'Paid').length === 0 ? (
+                <Text style={styles.emptyText}>All kitchen KOT tickets are served! No pending tickets.</Text>
+              ) : (
+                state.posOrders
+                  .filter((o) => o.status !== 'Served' && o.status !== 'Paid')
+                  .map((ord) => {
+                    const nextStatus =
+                      ord.status === 'Pending' || !ord.status
+                        ? 'Preparing'
+                        : ord.status === 'Preparing'
+                        ? 'Ready'
+                        : 'Served';
+                    return (
+                      <View key={ord.id} style={styles.rowItem}>
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.rowTitle}>
+                            {ord.orderNumber || 'KOT'} • {ord.roomNumber ? `Rm ${ord.roomNumber}` : 'Dine-In'} ({ord.status || 'Pending'})
+                          </Text>
+                          <Text style={styles.rowSub}>
+                            {(ord.items || []).map((i) => `${i.name} ×${i.quantity}`).join(', ') || 'Food Order'}
+                          </Text>
+                        </View>
+                        <TouchableOpacity
+                          onPress={() => updatePosOrderStatus(ord.id, nextStatus)}
+                          style={[styles.smallBtn, { backgroundColor: COLORS.emerald }]}
+                        >
+                          <Text style={styles.smallBtnText}>Mark {nextStatus} →</Text>
+                        </TouchableOpacity>
+                      </View>
+                    );
+                  })
+              )}
+            </View>
+          )}
+
+          {posTab === 'advance_food' && (
+            <View style={styles.card}>
+              <Text style={styles.cardTitle}>
+                Advance Food &amp; Party Bookings ({state.posAdvanceBookings.length})
+              </Text>
+              <View style={styles.twoCol}>
+                <TextInput
+                  value={advGuest}
+                  onChangeText={setAdvGuest}
+                  placeholder="Guest / Host Name"
+                  style={[styles.input, { flex: 1.2 }]}
+                />
+                <TextInput
+                  value={advPhone}
+                  onChangeText={setAdvPhone}
+                  keyboardType="phone-pad"
+                  placeholder="Mobile"
+                  style={[styles.input, { flex: 1 }]}
+                />
+              </View>
+              <View style={styles.twoCol}>
+                <TextInput
+                  value={advDate}
+                  onChangeText={setAdvDate}
+                  placeholder="Event YYYY-MM-DD"
+                  style={[styles.input, { flex: 1.2 }]}
+                />
+                <TextInput
+                  value={advPax}
+                  onChangeText={setAdvPax}
+                  keyboardType="numeric"
+                  placeholder="Guests"
+                  style={[styles.input, { flex: 0.7 }]}
+                />
+              </View>
+              <TextInput
+                value={advMenu}
+                onChangeText={setAdvMenu}
+                placeholder="Menu Summary (e.g. Dinner Buffet / Thali × 15)"
+                style={styles.input}
+              />
+              <View style={styles.twoCol}>
+                <TextInput
+                  value={advTotal}
+                  onChangeText={setAdvTotal}
+                  keyboardType="numeric"
+                  placeholder="Total ₹"
+                  style={[styles.input, { flex: 1 }]}
+                />
+                <TextInput
+                  value={advPaid}
+                  onChangeText={setAdvPaid}
+                  keyboardType="numeric"
+                  placeholder="Advance ₹"
+                  style={[styles.input, { flex: 1 }]}
+                />
+              </View>
+              <TouchableOpacity
+                onPress={async () => {
+                  if (!advGuest.trim() || !Number(advTotal)) {
+                    Alert.alert('Missing Details', 'Enter guest name and total amount.');
+                    return;
+                  }
+                  await addPosAdvanceBooking({
+                    guestName: advGuest.trim(),
+                    phone: advPhone.trim(),
+                    eventDate: advDate.trim(),
+                    guestsCount: Number(advPax) || 1,
+                    menuSummary: advMenu.trim(),
+                    totalAmount: Number(advTotal),
+                    advanceAmount: Number(advPaid) || 0,
+                    paymentMethod: 'UPI',
+                  });
+                  setAdvGuest('');
+                  setAdvPhone('');
+                  setAdvMenu('');
+                  setAdvTotal('');
+                  setAdvPaid('');
+                  Alert.alert('Saved', 'Advance food booking synced live.');
+                }}
+                style={[styles.primaryBtn, { marginBottom: 10 }]}
+              >
+                <Text style={styles.primaryBtnText}>+ Save Advance Food Booking</Text>
+              </TouchableOpacity>
+              {state.posAdvanceBookings.map((ab: any) => (
+                <View key={ab.id} style={styles.rowItem}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.rowTitle}>
+                      {ab.guestName} ({ab.guestsCount || 1} Pax)
+                    </Text>
+                    <Text style={styles.rowSub}>
+                      {ab.eventDate || ab.bookingDate} • {ab.menuSummary || 'Food Booking'}
+                    </Text>
+                  </View>
+                  <Text style={styles.amtText}>₹{ab.totalAmount || 0}</Text>
+                </View>
+              ))}
+            </View>
+          )}
+
+          {posTab === 'qr' && (
+            <View style={styles.card}>
+              <Text style={styles.cardTitle}>Digital Menu QR &amp; Room Ordering Link</Text>
+              <Text style={styles.rowSub}>
+                Share your live contactless digital menu link with in-house &amp; restaurant guests:
+              </Text>
+              <View
+                style={{
+                  backgroundColor: '#FAF7F0',
+                  borderWidth: 1,
+                  borderColor: '#E5DAC3',
+                  borderRadius: 10,
+                  padding: 10,
+                  marginVertical: 10,
+                }}
+              >
+                <Text style={{ fontSize: 12, fontWeight: '700', color: COLORS.espresso }}>
+                  {`https://directstay.online/menu/${encodeURIComponent(hotelProfile?.id || 'hotel')}`}
+                </Text>
+              </View>
+              <Text style={styles.rowSub}>
+                Active Menu Items Published: {cleanPosItems.length} across {categoryNames.length} categories.
+              </Text>
+            </View>
+          )}
+
+          {posTab === 'summary' && (() => {
+            const totalFbSales = state.posOrders.reduce(
+              (s, o) => s + (Number(o.grandTotal ?? o.totalAmount) || 0),
+              0
+            );
+            const roomPosted = state.posOrders
+              .filter((o) => Boolean((o as any).postedToRoom || (o as any).postToRoom || o.roomNumber))
+              .reduce((s, o) => s + (Number(o.grandTotal ?? o.totalAmount) || 0), 0);
+            const directSettled = Math.max(0, totalFbSales - roomPosted);
+            return (
+              <View style={styles.card}>
+                <Text style={styles.cardTitle}>F&amp;B Sales Summary</Text>
+                <View style={styles.rowItem}>
+                  <Text style={styles.rowTitle}>Total POS Orders</Text>
+                  <Text style={styles.amtText}>{state.posOrders.length}</Text>
+                </View>
+                <View style={styles.rowItem}>
+                  <Text style={styles.rowTitle}>Gross F&amp;B Revenue</Text>
+                  <Text style={styles.amtText}>₹{totalFbSales.toLocaleString('en-IN')}</Text>
+                </View>
+                <View style={styles.rowItem}>
+                  <Text style={styles.rowTitle}>Posted to Room Folios</Text>
+                  <Text style={styles.amtText}>₹{roomPosted.toLocaleString('en-IN')}</Text>
+                </View>
+                <View style={styles.rowItem}>
+                  <Text style={styles.rowTitle}>Direct Counter Settled</Text>
+                  <Text style={[styles.amtText, { color: COLORS.emerald }]}>
+                    ₹{directSettled.toLocaleString('en-IN')}
+                  </Text>
+                </View>
+              </View>
+            );
+          })()}
         </ScrollView>
       </View>
     );

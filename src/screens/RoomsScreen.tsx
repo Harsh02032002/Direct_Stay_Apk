@@ -44,11 +44,13 @@ function statusColors(status: RoomStatus) {
 }
 
 export const RoomsScreen: React.FC = () => {
-  const { state, updateRoomStatusOrRate, addRoomEntity, addBulkRooms } = usePms();
+  const { state, updateRoomStatusOrRate, addRoomEntity, addBulkRooms, updateRoomAmenities } = usePms();
   const { width } = useWindowDimensions();
   const cardWidth = Math.floor((width - 24 - 10) / 2);
 
-  const [subTab, setSubTab] = useState<'rack' | 'categories'>('rack');
+  const [subTab, setSubTab] = useState<
+    'rack' | 'categories' | 'buildingFloor' | 'amenities' | 'blocked' | 'packages'
+  >('rack');
   const [filter, setFilter] = useState<'All' | RoomStatus>('All');
   const [selectedRoom, setSelectedRoom] = useState<Room | null>(null);
   const [editRate, setEditRate] = useState('');
@@ -136,7 +138,15 @@ export const RoomsScreen: React.FC = () => {
         onSelect={(id) => setSubTab(id as any)}
         tabs={[
           { id: 'rack', label: 'Room Status Board', count: state.rooms.length },
-          { id: 'categories', label: 'Categories & Tariffs', count: categorySummary.length },
+          { id: 'categories', label: 'Categories & Rate Plan', count: categorySummary.length },
+          { id: 'buildingFloor', label: 'Building & Floor' },
+          { id: 'amenities', label: 'Amenities' },
+          {
+            id: 'blocked',
+            label: 'Blocked Rooms',
+            count: state.rooms.filter((r) => r.status === 'Blocked' || r.status === 'Out of Service').length,
+          },
+          { id: 'packages', label: 'Meal Plans & Packages' },
         ]}
       />
 
@@ -294,7 +304,7 @@ export const RoomsScreen: React.FC = () => {
             })}
           </ScrollView>
         </>
-      ) : (
+      ) : subTab === 'categories' ? (
         <ScrollView contentContainerStyle={{ padding: 14, gap: 10 }}>
           {categorySummary.map((c) => (
             <View key={c.cat} style={styles.catCard}>
@@ -305,6 +315,114 @@ export const RoomsScreen: React.FC = () => {
                 </Text>
               </View>
               <Text style={styles.catAvg}>₹{c.avgRate.toLocaleString('en-IN')}/night</Text>
+            </View>
+          ))}
+        </ScrollView>
+      ) : subTab === 'buildingFloor' ? (
+        <ScrollView contentContainerStyle={{ padding: 14, gap: 10 }}>
+          {Array.from(new Set(state.rooms.map((r) => r.floor || '1st Floor'))).map((fl) => {
+            const flRooms = state.rooms.filter((r) => (r.floor || '1st Floor') === fl);
+            return (
+              <View key={fl} style={styles.catCard}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.catTitle}>{fl}</Text>
+                  <Text style={styles.catMeta}>
+                    Rooms: {flRooms.map((r) => r.number).join(', ')}
+                  </Text>
+                </View>
+                <Text style={styles.catAvg}>{flRooms.length} Rooms</Text>
+              </View>
+            );
+          })}
+        </ScrollView>
+      ) : subTab === 'amenities' ? (
+        <ScrollView contentContainerStyle={{ padding: 14, gap: 10 }}>
+          {state.rooms.map((rm) => {
+            const currAmenities =
+              Array.isArray(rm.amenities) && rm.amenities.length > 0
+                ? rm.amenities
+                : ['AC', 'Wi-Fi', 'TV'];
+            const allPresets = ['AC', 'Wi-Fi', 'TV', 'Geyser', 'Balcony', 'Mini Fridge'];
+            return (
+              <View
+                key={rm.id}
+                style={[styles.catCard, { flexDirection: 'column', alignItems: 'stretch', gap: 8 }]}
+              >
+                <Text style={styles.catTitle}>
+                  Room {rm.number} ({rm.category})
+                </Text>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                  {allPresets.map((am) => {
+                    const has = currAmenities.includes(am);
+                    return (
+                      <TouchableOpacity
+                        key={am}
+                        onPress={() => {
+                          const next = has
+                            ? currAmenities.filter((x) => x !== am)
+                            : [...currAmenities, am];
+                          updateRoomAmenities(rm.id, next);
+                        }}
+                        style={[styles.filterChip, has && styles.filterChipActive]}
+                      >
+                        <Text style={[styles.filterText, has && styles.filterTextActive]}>
+                          {has ? '✓ ' : '+ '}
+                          {am}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              </View>
+            );
+          })}
+        </ScrollView>
+      ) : subTab === 'blocked' ? (
+        <ScrollView contentContainerStyle={{ padding: 14, gap: 10 }}>
+          {state.rooms.filter((r) => r.status === 'Blocked' || r.status === 'Out of Service')
+            .length === 0 ? (
+            <View style={styles.catCard}>
+              <Text style={styles.catMeta}>
+                Zero blocked / out-of-service rooms. Tap any room on the Status Board to block/unblock it.
+              </Text>
+            </View>
+          ) : (
+            state.rooms
+              .filter((r) => r.status === 'Blocked' || r.status === 'Out of Service')
+              .map((rm) => (
+                <View key={rm.id} style={styles.catCard}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.catTitle}>
+                      Room {rm.number} ({rm.category})
+                    </Text>
+                    <Text style={styles.catMeta}>Status: {rm.status}</Text>
+                  </View>
+                  <TouchableOpacity
+                    onPress={() => updateRoomStatusOrRate(rm.id, 'Available')}
+                    style={styles.addRoomBtn}
+                  >
+                    <Text style={styles.addRoomBtnText}>Unblock</Text>
+                  </TouchableOpacity>
+                </View>
+              ))
+          )}
+        </ScrollView>
+      ) : (
+        <ScrollView contentContainerStyle={{ padding: 14, gap: 10 }}>
+          {[
+            { code: 'EP', name: 'European Plan (Room Only)', desc: 'Standard room tariff without meals' },
+            { code: 'CP', name: 'Continental Plan (Room + Breakfast)', desc: 'Complimentary morning breakfast included' },
+            { code: 'MAP', name: 'Modified American Plan (Breakfast + Dinner)', desc: 'Room + 2 meals daily' },
+            { code: 'AP', name: 'American Plan (All Meals Included)', desc: 'Room + Breakfast + Lunch + Dinner' },
+          ].map((pkg) => (
+            <View key={pkg.code} style={styles.catCard}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.catTitle}>
+                  {pkg.code} — {pkg.name}
+                </Text>
+                <Text style={styles.catMeta}>{pkg.desc}</Text>
+              </View>
+              <Text style={styles.catAvg}>Active</Text>
             </View>
           ))}
         </ScrollView>
