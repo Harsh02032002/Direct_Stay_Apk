@@ -1,37 +1,84 @@
-// DirectStay Luxury Hotel Admin Theme Palette (1:1 match with Web /admin Panel)
+// DirectStay Design System v1.0 — Calm Warm Editorial Hospitality Palette
+// Matches approved Design System sheet (000) & Screens 001–030
 export const COLORS = {
-  espresso: '#17120F',
-  espressoLight: '#231C17',
-  espressoBorder: '#352A22',
-  gold: '#C49A3A',
-  goldBright: '#E0BD6B',
-  goldSoft: '#FBF4E0',
-  goldBorder: '#DFC078',
-  goldDark: '#8B691E',
-  bg: '#F8FAFC',
+  // Core surfaces & borders
+  bg: '#F8F6F1',
   card: '#FFFFFF',
   surface: '#FFFFFF',
-  surfaceWarm: '#FAF7F0',
-  border: '#E2E8F0',
-  borderLight: '#F1F5F9',
-  textPrimary: '#0F172A',
-  textSecondary: '#475569',
-  textMuted: '#94A3B8',
-  emerald: '#059669',
-  emeraldSoft: '#ECFDF5',
-  emeraldBorder: '#A7F3D0',
-  amber: '#D97706',
-  amberSoft: '#FFFBEB',
-  amberBorder: '#FDE68A',
-  rose: '#E11D48',
-  roseSoft: '#FFF1F2',
-  roseBorder: '#FECDD3',
-  blue: '#2563EB',
-  blueSoft: '#EFF6FF',
-  blueBorder: '#BFDBFE',
-  indigo: '#4338CA',
-  indigoSoft: '#EEF2FF',
-  indigoBorder: '#C7D2FE',
-  purple: '#7C3AED',
-  purpleSoft: '#F5F3FF',
+  surfaceWarm: '#FCFAF6',
+  border: '#ECE6DA',
+  borderLight: '#F2EDE3',
+  divider: '#F2EDE3',
+
+  // Brand & near-black hero
+  espresso: '#1E1E1E',
+  espressoLight: '#2A2723',
+  espressoBorder: '#3A342C',
+  hero: '#1E1E1E',
+
+  // Gold & cream accent (sole primary accent)
+  gold: '#D4A84B',
+  goldBright: '#D4A84B',
+  goldDark: '#B8862A',
+  goldSoft: '#FBF3E0',
+  goldBorder: '#E5D4AA',
+  cream: '#FBF3E0',
+
+  // Typography
+  textPrimary: '#1E1E1E',
+  textSecondary: '#8A8377',
+  textMuted: '#8A8377',
+
+  // Semantic statuses
+  emerald: '#2E8B57',
+  emeraldSoft: '#E6F4EC',
+  emeraldBorder: '#C7E6D3',
+
+  amber: '#C98512',
+  amberSoft: '#FBF3E0',
+  amberBorder: '#EFE2C3',
+
+  rose: '#C0392B',
+  roseSoft: '#FBEAE7',
+  roseBorder: '#F4CBC4',
+
+  neutral: '#7A7368',
+  neutralSoft: '#F1EEE8',
+  neutralBorder: '#E2DDD2',
+
+  blue: '#2F6FB0',
+  blueSoft: '#EAF2FA',
+  blueBorder: '#C6DCF0',
+
+  indigo: '#2F6FB0',
+  indigoSoft: '#EAF2FA',
+  indigoBorder: '#C6DCF0',
+
+  purple: '#7A5EA8',
+  purpleSoft: '#F4EFFA',
+
+  // Room status tiles (exact approved room tokens)
+  roomAvailable: '#2E8B57',
+  roomOccupied: '#A84432',
+  roomDirty: '#C98512',
+  roomReserved: '#2F6FB0',
+  roomOutOfOrder: '#7A7368',
+  roomDueOut: '#D4A84B',
+};
+
+export const RADII = {
+  card: 16,
+  button: 12,
+  input: 12,
+  chip: 999,
+  avatar: 10,
+  sheet: 24,
+};
+
+export const SPACING = {
+  screen: 16,
+  cardGap: 12,
+  cardPad: 14,
+  buttonHeight: 48,
+  minTouch: 44,
 };

@@ -1,17 +1,17 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
+  Alert,
   View,
   Text,
   TouchableOpacity,
-  ActivityIndicator,
   StyleSheet,
   KeyboardAvoidingView,
   Platform,
 } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
-import { Menu, Bell, RefreshCw, LogOut, MessageCircle } from 'lucide-react-native';
-import { openWhatsAppSafe } from './src/utils/iosPlatformHelpers';
+import { Search, RefreshCw } from 'lucide-react-native';
 import { PmsProvider, usePms } from './src/context/PmsContext';
 import { AdminLoginScreen } from './src/screens/AdminLoginScreen';
 import { DashboardScreen, PosRoomServiceTarget } from './src/screens/DashboardScreen';
@@ -24,10 +24,44 @@ import { ServiceStoreModulesScreen } from './src/screens/ServiceStoreModulesScre
 import { FinanceGovernanceModulesScreen } from './src/screens/FinanceGovernanceModulesScreen';
 import { StayAndBookingEngineScreen } from './src/screens/StayAndBookingEngineScreen';
 import type { ReportViewId } from './src/utils/reportsEngine';
-import { BottomTabBar } from './src/components/BottomTabBar';
-import { ALL_ADMIN_MODULES, ModulesDrawerModal } from './src/components/ModulesDrawerModal';
+import {
+  BottomTabBar,
+  resolveRoleDisplayLabel,
+  resolveRoleGroup,
+} from './src/components/BottomTabBar';
+import { DirectStayBrandHeader } from './src/components/DesignSystemUI';
+import { MoreModulesScreen } from './src/components/MoreModulesScreen';
+import { PropertySwitchModal } from './src/components/PropertySwitchModal';
+import { GlobalSearchModal } from './src/components/GlobalSearchModal';
+import { ToastOverlay } from './src/components/ToastOverlay';
+import { showToast } from './src/utils/toast';
 import { AdminModuleId } from './src/types/pms';
 import { COLORS } from './src/theme/colors';
+
+// Ensure EVERY Alert.alert across all 17 modules visibly surfaces as a Toast (especially on Web where RNW Alert is a no-op)
+const originalAlert = Alert.alert.bind(Alert);
+Alert.alert = ((title?: string, message?: string, buttons?: any, options?: any) => {
+  const combined = `${title || ''} ${message || ''}`.toLowerCase();
+  const severity =
+    combined.includes('error') ||
+    combined.includes('fail') ||
+    combined.includes('invalid') ||
+    combined.includes('missing') ||
+    combined.includes('required') ||
+    combined.includes('blocked') ||
+    combined.includes('denied') ||
+    combined.includes('cannot')
+      ? 'error'
+      : combined.includes('warn') || combined.includes('pending') || combined.includes('select')
+      ? 'warning'
+      : 'success';
+  showToast(message || title || 'Done', severity, title || undefined);
+  if (Platform.OS !== 'web' && Array.isArray(buttons) && buttons.length > 0) {
+    originalAlert(title || '', message, buttons, options);
+  }
+}) as typeof Alert.alert;
+
+const RECENT_MODS_KEY = 'directstay_recent_modules_v1';
 
 const AdminMobileShell: React.FC = () => {
   const insets = useSafeAreaInsets();
@@ -35,7 +69,6 @@ const AdminMobileShell: React.FC = () => {
     session,
     bootstrapping,
     syncing,
-    lastSyncedAt,
     hotelProfile,
     state,
     setAuthenticatedSession,
@@ -44,13 +77,32 @@ const AdminMobileShell: React.FC = () => {
   } = usePms();
 
   const [activeModule, setActiveModule] = useState<AdminModuleId>('dashboard');
+  const [recentModules, setRecentModules] = useState<AdminModuleId[]>([
+    'stayOverview',
+    'finance',
+    'reports',
+    'pos',
+  ]);
   const [frontSubMode, setFrontSubMode] = useState<FrontSubMode>('checkin');
   const [frontPrefill, setFrontPrefill] = useState<FrontDeskPrefill | undefined>(undefined);
   const [frontNavTick, setFrontNavTick] = useState(0);
   const [posTarget, setPosTarget] = useState<PosRoomServiceTarget | undefined>(undefined);
   const [reportTarget, setReportTarget] = useState<ReportViewId | null>(null);
   const [reportNavTick, setReportNavTick] = useState(0);
-  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [propertyModalOpen, setPropertyModalOpen] = useState(false);
+  const [searchModalOpen, setSearchModalOpen] = useState(false);
+
+  useEffect(() => {
+    AsyncStorage.getItem(RECENT_MODS_KEY)
+      .then((raw) => {
+        if (!raw) return;
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          setRecentModules(parsed.slice(0, 6));
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   const navigateModule = (
     mod: AdminModuleId,
@@ -67,11 +119,18 @@ const AdminMobileShell: React.FC = () => {
       setReportNavTick((t) => t + 1);
     }
     setActiveModule(mod);
+    if (mod !== 'dashboard' && mod !== 'more') {
+      setRecentModules((prev) => {
+        const next = [mod, ...prev.filter((m) => m !== mod)].slice(0, 6);
+        void AsyncStorage.setItem(RECENT_MODS_KEY, JSON.stringify(next)).catch(() => {});
+        return next;
+      });
+    }
   };
 
   const handleOpenPosRoomService = (target: PosRoomServiceTarget) => {
     setPosTarget(target);
-    setActiveModule('pos');
+    navigateModule('pos');
   };
 
   const handleOpenReport = (reportId: ReportViewId) => {
@@ -80,11 +139,19 @@ const AdminMobileShell: React.FC = () => {
     setActiveModule('reports');
   };
 
+  // Screen 001 – Splash (Approved warm editorial splash)
   if (bootstrapping) {
     return (
       <View style={styles.splash}>
-        <ActivityIndicator size="large" color={COLORS.goldBright} />
-        <Text style={styles.splashText}>Loading DirectStay Admin Desk...</Text>
+        <View style={styles.splashLogo}>
+          <Text style={styles.splashLogoText}>D</Text>
+        </View>
+        <Text style={styles.splashBrand}>DirectStay</Text>
+        <Text style={styles.splashSub}>Hospitality operations, billing &amp; team management</Text>
+        <View style={styles.splashTrack}>
+          <View style={styles.splashFill} />
+        </View>
+        <Text style={styles.splashHint}>Syncing property workspace...</Text>
       </View>
     );
   }
@@ -93,12 +160,13 @@ const AdminMobileShell: React.FC = () => {
     return <AdminLoginScreen onLoginSuccess={setAuthenticatedSession} />;
   }
 
+  const roleGroup = resolveRoleGroup(session.rawRole || session.role);
+  const roleLabel = resolveRoleDisplayLabel(session.rawRole || session.role);
   const dirtyRoomsCount = state.rooms.filter((r) => r.status === 'Dirty').length;
   const unpaidInvoicesCount = state.invoices.filter((i) => !i.isPaid).length;
   const unreadNotifCount = state.notifications.filter((n) => !n.read).length;
   const totalBellAlerts = unreadNotifCount + dirtyRoomsCount;
 
-  const activeMeta = ALL_ADMIN_MODULES.find((m) => m.id === activeModule);
   const moduleBadges: Partial<Record<AdminModuleId, number>> = {
     rooms: dirtyRoomsCount,
     housekeeping: dirtyRoomsCount,
@@ -109,72 +177,51 @@ const AdminMobileShell: React.FC = () => {
     ).length,
   };
 
+  const hotelCity = (() => {
+    const addr = String(hotelProfile?.address || '').trim();
+    if (!addr) return `${state.rooms.length} ROOMS`;
+    const parts = addr
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    return parts.length >= 2 ? parts[parts.length - 2] : parts[0];
+  })();
+  const hotelLocation = `${hotelProfile?.name || 'DirectStay Property'} · ${hotelCity}`;
+
   return (
     <View style={[styles.safeRoot, { paddingTop: insets.top }]}>
-      {/* Luxury Espresso Top Header with Left ☰ Menu Line & Right 🔔 Notification Bell */}
-      <View style={styles.topHeader}>
-        <View style={styles.brandLeft}>
-          <TouchableOpacity
-            activeOpacity={0.8}
-            onPress={() => setDrawerOpen(true)}
-            style={styles.menuBtn}
-          >
-            <Menu size={19} color={COLORS.espresso} strokeWidth={2.6} />
-          </TouchableOpacity>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.hotelTitle} numberOfLines={1}>
-              {hotelProfile?.name || 'DirectStay Admin'}
-            </Text>
-            <Text style={styles.syncSubtitle} numberOfLines={1}>
-              {syncing
-                ? 'Syncing live with directstay.online...'
-                : lastSyncedAt
-                ? `${activeMeta?.label || 'Admin'} • Synced ${lastSyncedAt}`
-                : `${activeMeta?.label || 'Admin'} • ${session.username}`}
-            </Text>
-          </View>
-        </View>
+      {/* Approved DirectStay Header: Square black "D" logo + DirectStay + role + Search + Bell */}
+      <DirectStayBrandHeader
+        roleLabel={`${roleLabel}${syncing ? ' · Syncing…' : ''}`}
+        hotelName={hotelProfile?.name}
+        unreadCount={totalBellAlerts}
+        onPressBrand={() => setPropertyModalOpen(true)}
+        onPressBell={() => navigateModule('notifications')}
+        rightExtra={
+          <>
+            <TouchableOpacity
+              activeOpacity={0.78}
+              onPress={() => setSearchModalOpen(true)}
+              style={styles.hdrBtn}
+            >
+              <Search size={18} color={COLORS.textPrimary} strokeWidth={1.8} />
+            </TouchableOpacity>
+            <TouchableOpacity
+              activeOpacity={0.78}
+              onPress={refreshLiveState}
+              style={styles.hdrBtn}
+            >
+              <RefreshCw
+                size={17}
+                color={syncing ? COLORS.goldDark : COLORS.textSecondary}
+                strokeWidth={1.8}
+              />
+            </TouchableOpacity>
+          </>
+        }
+      />
 
-        <View style={styles.headerActions}>
-          {/* DirectStay Live WhatsApp Support (+91 7978563771) */}
-          <TouchableOpacity
-            onPress={() =>
-              openWhatsAppSafe(
-                state.systemWebsite?.whatsappNumber || state.systemWebsite?.supportPhone,
-                `Hello DirectStay Support, I need help from DirectStay Mobile App (${hotelProfile?.name || session.hotelId}).`
-              )
-            }
-            style={[styles.iconBtn, { backgroundColor: '#16A34A' }]}
-          >
-            <MessageCircle size={16} color="#FFFFFF" />
-          </TouchableOpacity>
-
-          {/* Top Notification Bell (Instant Checkout -> Dirty Room Alert for Housekeeping!) */}
-          <TouchableOpacity
-            onPress={() => setActiveModule('notifications')}
-            style={styles.iconBtn}
-          >
-            <Bell size={17} color={COLORS.goldBright} />
-            {totalBellAlerts > 0 && (
-              <View style={styles.bellBadge}>
-                <Text style={styles.bellBadgeText}>
-                  {totalBellAlerts > 99 ? '99+' : totalBellAlerts}
-                </Text>
-              </View>
-            )}
-          </TouchableOpacity>
-
-          <TouchableOpacity onPress={refreshLiveState} style={styles.iconBtn}>
-            <RefreshCw size={16} color={COLORS.goldBright} />
-          </TouchableOpacity>
-
-          <TouchableOpacity onPress={logout} style={styles.iconBtn}>
-            <LogOut size={16} color="#FDA4AF" />
-          </TouchableOpacity>
-        </View>
-      </View>
-
-      {/* Active Screen Content (KeyboardAvoidingView prevents iOS keyboard overlap on all 15 modules) */}
+      {/* Active Screen Content */}
       <KeyboardAvoidingView
         style={styles.body}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
@@ -184,6 +231,18 @@ const AdminMobileShell: React.FC = () => {
             onNavigateModule={navigateModule}
             onOpenPosRoomService={handleOpenPosRoomService}
             onOpenReport={handleOpenReport}
+            onOpenGlobalSearch={() => setSearchModalOpen(true)}
+            onOpenPropertySwitch={() => setPropertyModalOpen(true)}
+          />
+        )}
+        {activeModule === 'more' && (
+          <MoreModulesScreen
+            hotelLocation={hotelLocation}
+            recentModules={recentModules}
+            badges={moduleBadges}
+            onSelectModule={(m) => navigateModule(m)}
+            onOpenPropertySwitch={() => setPropertyModalOpen(true)}
+            onLogout={logout}
           />
         )}
         {(activeModule === 'stayOverview' || activeModule === 'bookingEngine') && (
@@ -224,27 +283,28 @@ const AdminMobileShell: React.FC = () => {
         )}
       </KeyboardAvoidingView>
 
-      {/* Finger-Swipeable Bottom Navigation Bar with All 15 Admin Modules */}
+      {/* Clean White 4-Tab Role-Based Bottom Bar (Gold Active) */}
       <BottomTabBar
         activeModule={activeModule}
-        onSelectModule={setActiveModule}
-        onOpenDrawer={() => setDrawerOpen(true)}
+        roleGroup={roleGroup}
+        onSelectModule={(m) => navigateModule(m)}
         badges={moduleBadges}
         dirtyCount={dirtyRoomsCount}
         unpaidCount={unpaidInvoicesCount}
         alertCount={totalBellAlerts}
       />
 
-      {/* Left-Side ☰ Menu Drawer with All 15 /admin Sidebar Modules */}
-      <ModulesDrawerModal
-        visible={drawerOpen}
-        activeModule={activeModule}
-        hotelName={hotelProfile?.name || 'DirectStay Admin'}
-        username={session.username}
-        badges={moduleBadges}
-        onSelectModule={setActiveModule}
-        onClose={() => setDrawerOpen(false)}
-        onLogout={logout}
+      {/* Live Multi-Property Switcher & New Property Request Modal (004 & 005) */}
+      <PropertySwitchModal
+        visible={propertyModalOpen}
+        onClose={() => setPropertyModalOpen(false)}
+      />
+
+      {/* Global Search Modal (011) */}
+      <GlobalSearchModal
+        visible={searchModalOpen}
+        onClose={() => setSearchModalOpen(false)}
+        onNavigateModule={(mod, sub) => navigateModule(mod, sub)}
       />
     </View>
   );
@@ -254,8 +314,9 @@ export default function App() {
   return (
     <SafeAreaProvider>
       <PmsProvider>
-        <StatusBar style="light" backgroundColor={COLORS.espresso} />
+        <StatusBar style="dark" backgroundColor={COLORS.bg} />
         <AdminMobileShell />
+        <ToastOverlay />
       </PmsProvider>
     </SafeAreaProvider>
   );
@@ -264,90 +325,70 @@ export default function App() {
 const styles = StyleSheet.create({
   splash: {
     flex: 1,
+    backgroundColor: COLORS.bg,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 32,
+  },
+  splashLogo: {
+    width: 72,
+    height: 72,
+    borderRadius: 20,
     backgroundColor: COLORS.espresso,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 12,
   },
-  splashText: {
-    color: COLORS.goldBright,
-    fontSize: 13,
+  splashLogoText: {
+    color: COLORS.gold,
+    fontSize: 34,
+    fontWeight: '800',
+  },
+  splashBrand: {
+    fontSize: 25,
     fontWeight: '700',
+    color: COLORS.textPrimary,
+    marginTop: 18,
+    letterSpacing: -0.5,
+  },
+  splashSub: {
+    fontSize: 13,
+    color: COLORS.textSecondary,
+    textAlign: 'center',
+    marginTop: 6,
+    lineHeight: 19,
+  },
+  splashTrack: {
+    width: 128,
+    height: 3.5,
+    borderRadius: 99,
+    backgroundColor: '#EAE4D8',
+    marginTop: 28,
+    overflow: 'hidden',
+  },
+  splashFill: {
+    width: '55%',
+    height: '100%',
+    backgroundColor: COLORS.gold,
+    borderRadius: 99,
+  },
+  splashHint: {
+    fontSize: 11.5,
+    color: COLORS.textSecondary,
+    marginTop: 10,
   },
   safeRoot: {
     flex: 1,
-    backgroundColor: COLORS.espresso,
+    backgroundColor: COLORS.bg,
   },
-  topHeader: {
-    backgroundColor: COLORS.espresso,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    borderBottomWidth: 1,
-    borderBottomColor: 'rgba(196, 154, 58, 0.35)',
-  },
-  brandLeft: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    marginRight: 8,
-  },
-  menuBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 10,
-    backgroundColor: COLORS.gold,
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexShrink: 0,
-  },
-  hotelTitle: {
-    color: '#FFFFFF',
-    fontSize: 14.5,
-    fontWeight: '800',
-  },
-  syncSubtitle: {
-    color: '#B8ABA0',
-    fontSize: 10.5,
-    fontWeight: '600',
-    marginTop: 1,
-  },
-  headerActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 7,
-    flexShrink: 0,
-  },
-  iconBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 10,
-    backgroundColor: COLORS.espressoLight,
+  hdrBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    backgroundColor: COLORS.card,
     borderWidth: 1,
-    borderColor: COLORS.espressoBorder,
+    borderColor: COLORS.border,
     alignItems: 'center',
     justifyContent: 'center',
-    position: 'relative',
-  },
-  bellBadge: {
-    position: 'absolute',
-    top: -4,
-    right: -5,
-    minWidth: 16,
-    height: 16,
-    paddingHorizontal: 4,
-    borderRadius: 8,
-    backgroundColor: COLORS.rose,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  bellBadgeText: {
-    color: '#FFFFFF',
-    fontSize: 8.5,
-    fontWeight: '900',
   },
   body: {
     flex: 1,

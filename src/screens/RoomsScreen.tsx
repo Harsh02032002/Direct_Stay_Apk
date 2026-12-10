@@ -39,7 +39,7 @@ function statusColors(status: RoomStatus) {
     case 'Dirty':
       return { bg: COLORS.amberSoft, text: COLORS.amber, border: COLORS.amberBorder };
     default:
-      return { bg: '#F1F5F9', text: COLORS.textSecondary, border: COLORS.border };
+      return { bg: COLORS.neutralSoft, text: COLORS.neutral, border: COLORS.neutralBorder };
   }
 }
 
@@ -200,7 +200,7 @@ export const RoomsScreen: React.FC = () => {
                   key: 'Blocked' as const,
                   label: 'Blocked',
                   val: state.rooms.filter((r) => r.status === 'Blocked').length,
-                  bg: '#F1F5F9',
+                  bg: COLORS.neutralSoft,
                   color: COLORS.textSecondary,
                 },
               ].map((stat) => {
@@ -858,7 +858,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 7,
     borderRadius: 999,
-    backgroundColor: '#F1F5F9',
+    backgroundColor: COLORS.neutralSoft,
   },
   filterChipActive: { backgroundColor: COLORS.gold, borderWidth: 1, borderColor: COLORS.goldDark },
   filterText: { fontSize: 11.5, fontWeight: '700', color: COLORS.textSecondary },

@@ -17,7 +17,8 @@ export type AdminModuleId =
   | 'reports'
   | 'auditLogs'
   | 'notifications'
-  | 'profile';
+  | 'profile'
+  | 'more';
 
 export type RoomStatus =
   | 'Available'

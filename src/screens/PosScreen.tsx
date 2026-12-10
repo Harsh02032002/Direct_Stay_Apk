@@ -33,11 +33,15 @@ import {
   Grid,
   Ban,
   Receipt,
+  ChevronDown,
+  ChevronUp,
+  BedDouble,
 } from 'lucide-react-native';
 import { usePms } from '../context/PmsContext';
 import { COLORS } from '../theme/colors';
 import { PosCategory, PosItem, PosOrder, PosTable } from '../types/pms';
 import { SubTabStrip } from '../components/SubTabStrip';
+import { toast } from '../utils/toast';
 import { formatMoney as formatMoneyRaw, normalizeBillSettings, r2 } from '../utils/billCalculator';
 const formatMoney = (n: number | undefined | null): string => `₹${formatMoneyRaw(Number(n) || 0)}`;
 import {
@@ -151,6 +155,7 @@ export const PosScreen: React.FC<PosScreenProps> = ({ roomServiceTarget }) => {
   const [waiterName, setWaiterName] = useState('');
   const [selectedBookingId, setSelectedBookingId] = useState('');
   const [selectedRoomNo, setSelectedRoomNo] = useState('');
+  const [roomDropdownOpen, setRoomDropdownOpen] = useState(false);
   const [postToRoom, setPostToRoom] = useState(true);
   const [guestName, setGuestName] = useState('');
   const [guestPhone, setGuestPhone] = useState('');
@@ -297,10 +302,85 @@ export const PosScreen: React.FC<PosScreenProps> = ({ roomServiceTarget }) => {
   const activeBooking = useMemo(
     () =>
       inHouseBookings.find((b) => b.id === selectedBookingId) ||
-      inHouseBookings.find((b) => String(b.roomNumber) === String(selectedRoomNo)) ||
-      inHouseBookings[0],
+      inHouseBookings.find((b) =>
+        String(b.roomNumber || '')
+          .split(',')
+          .map((s) => s.trim())
+          .includes(String(selectedRoomNo).trim())
+      ) ||
+      undefined,
     [inHouseBookings, selectedBookingId, selectedRoomNo]
   );
+
+  // Unified Room Service dropdown options: ALL active In-House rooms first + ALL hotel rooms below
+  const roomServiceOptions = useMemo(() => {
+    const out: Array<{
+      key: string;
+      roomNumber: string;
+      guestName: string;
+      bookingId?: string;
+      status: string;
+      isInHouse: boolean;
+    }> = [];
+    const seenRooms = new Set<string>();
+
+    inHouseBookings.forEach((b) => {
+      const nums =
+        Array.isArray(b.roomNumbers) && b.roomNumbers.length > 0
+          ? b.roomNumbers
+          : String(b.roomNumber || '')
+              .split(',')
+              .map((s) => s.trim())
+              .filter(Boolean);
+      nums.forEach((rn) => {
+        if (!rn || seenRooms.has(rn)) return;
+        seenRooms.add(rn);
+        out.push({
+          key: `in-${b.id}-${rn}`,
+          roomNumber: rn,
+          guestName: b.guestName || b.customerName || 'In-House Guest',
+          bookingId: b.id,
+          status: 'In-House',
+          isInHouse: true,
+        });
+      });
+    });
+
+    state.checkins
+      .filter((c) => !c.checkedOutDateTime && String(c.status || '').toLowerCase() !== 'checked out')
+      .forEach((c) => {
+        const nums = String(c.roomNumber || '')
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean);
+        nums.forEach((rn) => {
+          if (!rn || seenRooms.has(rn)) return;
+          seenRooms.add(rn);
+          out.push({
+            key: `chk-${c.id}-${rn}`,
+            roomNumber: rn,
+            guestName: c.guestName || 'In-House Guest',
+            bookingId: c.bookingId || c.id,
+            status: 'In-House',
+            isInHouse: true,
+          });
+        });
+      });
+
+    state.rooms.forEach((rm) => {
+      if (!rm.number || seenRooms.has(rm.number)) return;
+      seenRooms.add(rm.number);
+      out.push({
+        key: `rm-${rm.id}`,
+        roomNumber: rm.number,
+        guestName: rm.category || 'Room',
+        status: rm.status || 'Available',
+        isInHouse: false,
+      });
+    });
+
+    return out;
+  }, [inHouseBookings, state.checkins, state.rooms]);
 
   // Tables list (persisted DB tables or default T-01..T-06)
   const tableConfigs: PosTable[] = useMemo(() => {
@@ -606,11 +686,11 @@ export const PosScreen: React.FC<PosScreenProps> = ({ roomServiceTarget }) => {
 
   const handleSubmitOrder = async (mode: 'hold' | 'open_kot' | 'settle') => {
     if (cart.length === 0) {
-      Alert.alert('Empty Ticket', 'Add at least one menu item to the order.');
+      toast.error('Add at least one menu item to the order.', 'Empty Ticket');
       return;
     }
     if (orderType === 'Room Service' && !activeBooking && !selectedRoomNo.trim()) {
-      Alert.alert('Select Room', 'Choose an occupied room for Room Service.');
+      toast.error('Please select a room number from the dropdown for Room Service.', 'Select Room');
       return;
     }
     setSavingOrder(true);
@@ -698,10 +778,10 @@ export const PosScreen: React.FC<PosScreenProps> = ({ roomServiceTarget }) => {
       setSavingOrder(false);
       setCheckoutModalOpen(false);
       if (res.ok) {
-        Alert.alert('Order Updated', `${editingOrder.orderNumber || editingOrder.id} updated cleanly.`);
+        toast.success(`${editingOrder.orderNumber || editingOrder.id} updated cleanly.`, 'Order Updated');
         resetTicket();
       } else {
-        Alert.alert('Error', res.error || 'Could not update order.');
+        toast.error(res.error || 'Could not update order.', 'POS Error');
       }
       return;
     }
@@ -745,45 +825,24 @@ export const PosScreen: React.FC<PosScreenProps> = ({ roomServiceTarget }) => {
     setSavingOrder(false);
     setCheckoutModalOpen(false);
     if (!res.ok) {
-      Alert.alert('POS Error', res.error || 'Could not save POS order.');
+      toast.error(res.error || 'Could not save POS order on server.', 'POS Error');
       return;
     }
     const created = res.order;
+    const savedTotal = billSummary.grandTotal;
+    const savedRoom = selectedRoomNo || activeBooking?.roomNumber || '';
     resetTicket();
-    Alert.alert(
+    toast.success(
+      `${created?.orderNumber || 'Order'} · ${formatMoney(savedTotal)}${
+        isPostToRoom && savedRoom ? ` posted to Room ${savedRoom}` : ''
+      }`,
       mode === 'hold'
         ? 'Order Held'
         : mode === 'open_kot'
         ? 'KOT Sent to Kitchen'
         : isPostToRoom
         ? 'Posted to Room Folio'
-        : 'POS Bill Settled',
-      `${created?.orderNumber || 'Order'} • ${formatMoney(billSummary.grandTotal)}`,
-      created
-        ? [
-            { text: 'OK' },
-            ...(kitchenEnabled
-              ? [
-                  {
-                    text: 'Print KOT',
-                    onPress: () =>
-                      mobilePrint.printHtml(
-                        renderPosKotThermalHtml(created, hotelProfile),
-                        `KOT ${created.orderNumber}`
-                      ),
-                  },
-                ]
-              : []),
-            {
-              text: 'Print Bill',
-              onPress: () =>
-                mobilePrint.printHtml(
-                  renderPosFoodInvoiceHtml(created, hotelProfile, defaultInvoiceFmt),
-                  `Bill ${created.orderNumber}`
-                ),
-            },
-          ]
-        : [{ text: 'OK' }]
+        : 'POS Bill Settled'
     );
   };
 
@@ -1414,44 +1473,121 @@ export const PosScreen: React.FC<PosScreenProps> = ({ roomServiceTarget }) => {
 
               {orderType === 'Room Service' ? (
                 <View style={{ gap: 8 }}>
-                  <Text style={styles.fieldLabel}>Select Checked-In Room / Guest</Text>
-                  {inHouseBookings.length === 0 ? (
-                    <TextInput
-                      value={selectedRoomNo}
-                      onChangeText={setSelectedRoomNo}
-                      placeholder="Enter Room Number (no active in-house guests)"
-                      placeholderTextColor={COLORS.textMuted}
-                      style={styles.input}
-                    />
-                  ) : (
-                    <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-                      <View style={styles.rowGap6}>
-                        {inHouseBookings.map((b) => {
-                          const active = activeBooking?.id === b.id;
-                          return (
-                            <TouchableOpacity
-                              key={b.id}
-                              onPress={() => {
-                                setSelectedBookingId(b.id);
-                                setSelectedRoomNo(b.roomNumber);
-                                setGuestName(b.guestName);
-                              }}
-                              style={[styles.tablePickChip, active && styles.tablePickActive]}
-                            >
-                              <Text
-                                style={[
-                                  styles.tablePickText,
-                                  active && { color: COLORS.goldBright },
-                                ]}
+                  <Text style={styles.fieldLabel}>Select Room Number (Dropdown)</Text>
+                  <TouchableOpacity
+                    activeOpacity={0.85}
+                    onPress={() => setRoomDropdownOpen((p) => !p)}
+                    style={[
+                      styles.input,
+                      {
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        minHeight: 44,
+                        borderColor: roomDropdownOpen ? COLORS.gold : COLORS.border,
+                        backgroundColor: '#FFFFFF',
+                      },
+                    ]}
+                  >
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
+                      <BedDouble size={15} color={COLORS.goldDark} />
+                      <Text
+                        style={{
+                          fontSize: 13,
+                          fontWeight: '700',
+                          color: selectedRoomNo ? COLORS.textPrimary : COLORS.textMuted,
+                        }}
+                        numberOfLines={1}
+                      >
+                        {selectedRoomNo
+                          ? `Room ${selectedRoomNo}${
+                              guestName || activeBooking?.guestName
+                                ? ` — ${guestName || activeBooking?.guestName}`
+                                : ''
+                            }`
+                          : 'Tap to select Room Number...'}
+                      </Text>
+                    </View>
+                    {roomDropdownOpen ? (
+                      <ChevronUp size={16} color={COLORS.goldDark} />
+                    ) : (
+                      <ChevronDown size={16} color={COLORS.textSecondary} />
+                    )}
+                  </TouchableOpacity>
+
+                  {roomDropdownOpen ? (
+                    <View
+                      style={{
+                        borderRadius: 12,
+                        borderWidth: 1,
+                        borderColor: COLORS.goldBorder,
+                        backgroundColor: '#FFFFFF',
+                        maxHeight: 220,
+                        overflow: 'hidden',
+                      }}
+                    >
+                      <ScrollView nestedScrollEnabled showsVerticalScrollIndicator>
+                        {roomServiceOptions.length === 0 ? (
+                          <Text style={{ padding: 12, fontSize: 12, color: COLORS.textSecondary }}>
+                            No rooms configured yet.
+                          </Text>
+                        ) : (
+                          roomServiceOptions.map((opt) => {
+                            const active =
+                              String(selectedRoomNo) === String(opt.roomNumber) &&
+                              (!opt.bookingId || selectedBookingId === opt.bookingId || !selectedBookingId);
+                            return (
+                              <TouchableOpacity
+                                key={opt.key}
+                                onPress={() => {
+                                  setSelectedRoomNo(opt.roomNumber);
+                                  setSelectedBookingId(opt.bookingId || '');
+                                  setGuestName(opt.isInHouse ? opt.guestName : '');
+                                  setRoomDropdownOpen(false);
+                                }}
+                                style={{
+                                  flexDirection: 'row',
+                                  alignItems: 'center',
+                                  justifyContent: 'space-between',
+                                  paddingHorizontal: 12,
+                                  paddingVertical: 10,
+                                  borderBottomWidth: 1,
+                                  borderBottomColor: COLORS.divider,
+                                  backgroundColor: active ? COLORS.cream : '#FFFFFF',
+                                }}
                               >
-                                Rm {b.roomNumber} • {b.guestName}
-                              </Text>
-                            </TouchableOpacity>
-                          );
-                        })}
-                      </View>
-                    </ScrollView>
-                  )}
+                                <View style={{ flex: 1 }}>
+                                  <Text style={{ fontSize: 13, fontWeight: '800', color: COLORS.textPrimary }}>
+                                    Room {opt.roomNumber} · {opt.guestName}
+                                  </Text>
+                                </View>
+                                <View
+                                  style={{
+                                    paddingHorizontal: 8,
+                                    paddingVertical: 3,
+                                    borderRadius: 999,
+                                    backgroundColor: opt.isInHouse
+                                      ? COLORS.emeraldSoft
+                                      : COLORS.neutralSoft,
+                                  }}
+                                >
+                                  <Text
+                                    style={{
+                                      fontSize: 10,
+                                      fontWeight: '800',
+                                      color: opt.isInHouse ? COLORS.emerald : COLORS.textSecondary,
+                                    }}
+                                  >
+                                    {opt.status}
+                                  </Text>
+                                </View>
+                              </TouchableOpacity>
+                            );
+                          })
+                        )}
+                      </ScrollView>
+                    </View>
+                  ) : null}
 
                   <View style={styles.modeSwitchRow}>
                     <TouchableOpacity
@@ -3367,6 +3503,7 @@ const styles = StyleSheet.create({
   twoCol: { flexDirection: 'row', gap: 8, alignItems: 'center' },
 
   input: {
+    minWidth: 0,
     backgroundColor: COLORS.surfaceWarm,
     borderWidth: 1,
     borderColor: COLORS.border,

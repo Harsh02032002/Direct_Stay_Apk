@@ -22,7 +22,14 @@ import {
   Square,
 } from 'lucide-react-native';
 import { usePms } from '../context/PmsContext';
-import { sendSalaryPayslipEmailApi, isValidEmail } from '../api/directStayApi';
+import { sendSalaryPayslipEmailApi, sendDailySalesReportNowApi, isValidEmail } from '../api/directStayApi';
+import {
+  EditorialListRow,
+  EmptyStateCard,
+  PageTitleBar,
+  formatInr,
+  getInitials,
+} from '../components/DesignSystemUI';
 import { COLORS } from '../theme/colors';
 import { SubTabStrip } from '../components/SubTabStrip';
 import {
@@ -75,6 +82,7 @@ export const FinanceGovernanceModulesScreen: React.FC<Props> = ({ moduleId }) =>
   const {
     session,
     state,
+    hubSummary,
     hotelProfile,
     addStaffMember,
     toggleStaffStatus,
@@ -100,6 +108,7 @@ export const FinanceGovernanceModulesScreen: React.FC<Props> = ({ moduleId }) =>
   const [renewPlanIdx, setRenewPlanIdx] = useState(0);
   const [renewUtr, setRenewUtr] = useState('');
   const [submittingRenewal, setSubmittingRenewal] = useState(false);
+  const [sendingDailyEmail, setSendingDailyEmail] = useState(false);
 
   // HRM: Complete 6-Tab /admin HRM Suite
   const [hrmTab, setHrmTab] = useState<
@@ -570,7 +579,7 @@ export const FinanceGovernanceModulesScreen: React.FC<Props> = ({ moduleId }) =>
                                       : st === 'Half-Day'
                                       ? COLORS.amber
                                       : COLORS.rose
-                                    : '#F1F5F9',
+                                    : '#F1EEE8',
                               },
                             ]}
                           >
@@ -1004,6 +1013,52 @@ export const FinanceGovernanceModulesScreen: React.FC<Props> = ({ moduleId }) =>
         <ScrollView contentContainerStyle={styles.scroll}>
           {finTab === 'overview' && (
             <>
+              {/* Near-Black Server-Authoritative Finance Hero Card (GET /api/finance/hub-summary) */}
+              {hubSummary?.financialSummary ? (
+                <View
+                  style={{
+                    backgroundColor: COLORS.hero,
+                    borderRadius: 16,
+                    padding: 16,
+                    gap: 8,
+                  }}
+                >
+                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <Text style={{ fontSize: 10, fontWeight: '600', letterSpacing: 0.7, color: '#A69E92' }}>
+                      SERVER-VERIFIED NET CASH FLOW · V2
+                    </Text>
+                    <View style={{ backgroundColor: '#2C2720', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 99 }}>
+                      <Text style={{ fontSize: 10, fontWeight: '600', color: COLORS.gold }}>
+                        Rev #{hubSummary.stateRevision || 1}
+                      </Text>
+                    </View>
+                  </View>
+                  <Text style={{ fontSize: 30, fontWeight: '700', color: '#FFFFFF', fontVariant: ['tabular-nums'] }}>
+                    {formatInr(hubSummary.financialSummary.profitability?.netOperatingCashFlow ?? netBalance)}
+                  </Text>
+                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', paddingTop: 6, borderTopWidth: 1, borderTopColor: '#2E2924' }}>
+                    <View>
+                      <Text style={{ fontSize: 10, color: '#A69E92' }}>Cash Inflow</Text>
+                      <Text style={{ fontSize: 13, fontWeight: '700', color: '#6EE7A8' }}>
+                        {formatInr(hubSummary.financialSummary.profitability?.totalOperatingCashInflow ?? totalReceived)}
+                      </Text>
+                    </View>
+                    <View>
+                      <Text style={{ fontSize: 10, color: '#A69E92' }}>Expenses Paid</Text>
+                      <Text style={{ fontSize: 13, fontWeight: '700', color: COLORS.gold }}>
+                        {formatInr(hubSummary.financialSummary.expenses?.totalOperatingExpensesPaidCash ?? totalExpenses)}
+                      </Text>
+                    </View>
+                    <View style={{ alignItems: 'flex-end' }}>
+                      <Text style={{ fontSize: 10, color: '#A69E92' }}>Pending Due</Text>
+                      <Text style={{ fontSize: 13, fontWeight: '700', color: '#FCA5A5' }}>
+                        {formatInr(hubSummary.billingSummary?.allDatesPendingBalanceDue ?? pendingBalanceDue)}
+                      </Text>
+                    </View>
+                  </View>
+                </View>
+              ) : null}
+
               {/* Clear 5-Card Owner Summary — 1-Row Finger-Swipeable KPI Strip */}
               <View style={styles.card}>
                 <Text style={styles.cardTitle}>Financial Hub — Owner Summary</Text>
@@ -1918,70 +1973,67 @@ export const FinanceGovernanceModulesScreen: React.FC<Props> = ({ moduleId }) =>
   // ---------------- 6. NOTIFICATIONS CENTER ----------------
   if (moduleId === 'notifications') {
     const dirtyRooms = state.rooms.filter((r) => r.status === 'Dirty');
+    const unreadCnt = state.notifications.filter((n) => !n.read).length;
     return (
-      <ScrollView style={styles.root} contentContainerStyle={styles.scroll}>
-        <View style={styles.card}>
-          <View
-            style={{
-              flexDirection: 'row',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              marginBottom: 10,
-            }}
-          >
-            <Text style={[styles.cardTitle, { marginBottom: 0 }]}>
-              Live Alerts & Housekeeping Notifications
-            </Text>
-            {state.notifications.some((n) => !n.read) && (
-              <TouchableOpacity onPress={markAllNotificationsRead}>
-                <Text style={{ fontSize: 11.5, fontWeight: '800', color: COLORS.goldDark }}>
-                  Mark All Read
-                </Text>
-              </TouchableOpacity>
-            )}
-          </View>
-
-          {dirtyRooms.map((rm) => (
-            <View
-              key={`dirty-${rm.id}`}
-              style={[
-                styles.rowItem,
-                {
-                  backgroundColor: COLORS.amberSoft,
-                  paddingHorizontal: 10,
-                  borderRadius: 10,
-                  marginBottom: 6,
-                },
-              ]}
-            >
-              <Bell size={16} color={COLORS.amber} />
-              <View style={{ flex: 1 }}>
-                <Text style={[styles.rowTitle, { color: COLORS.amber }]}>
-                  Housekeeping Alert: Room {rm.number} is DIRTY
-                </Text>
-                <Text style={styles.rowSub}>
-                  Requires immediate turnaround cleaning before next check-in.
-                </Text>
-              </View>
-            </View>
-          ))}
-
-          {state.notifications.length === 0 && dirtyRooms.length === 0 ? (
-            <Text style={styles.emptyText}>
-              All clear! Instant notifications appear here whenever a room checks out.
-            </Text>
-          ) : (
-            state.notifications.map((n) => (
-              <View key={n.id} style={styles.rowItem}>
-                <Bell size={16} color={n.read ? COLORS.textMuted : COLORS.rose} />
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.rowTitle}>{n.title}</Text>
-                  <Text style={styles.rowSub}>{n.message}</Text>
-                </View>
-              </View>
-            ))
-          )}
+      <ScrollView style={styles.root} contentContainerStyle={[styles.scroll, { paddingTop: 6 }]}>
+        <View style={{ marginHorizontal: -12 }}>
+          <PageTitleBar
+            location={`${hotelProfile?.name || 'DirectStay'} · ALERTS`}
+            title="Notifications"
+            rightSlot={
+              unreadCnt > 0 ? (
+                <TouchableOpacity onPress={markAllNotificationsRead}>
+                  <Text style={{ fontSize: 12, fontWeight: '600', color: COLORS.goldDark, paddingBottom: 4 }}>
+                    Mark all read
+                  </Text>
+                </TouchableOpacity>
+              ) : null
+            }
+          />
         </View>
+
+        {dirtyRooms.length > 0 ? (
+          <View style={styles.card}>
+            <Text style={styles.cardTitle}>Housekeeping alerts ({dirtyRooms.length})</Text>
+            {dirtyRooms.map((rm, idx) => (
+              <EditorialListRow
+                key={`dirty-${rm.id}`}
+                initials={rm.number}
+                avatarTone="danger"
+                title={`Room ${rm.number} requires cleaning`}
+                subtitle={`${rm.category || 'Standard'} · Turnaround before next check-in`}
+                pillText="Action"
+                pillTone="danger"
+                unreadDot
+                isFirst={idx === 0}
+              />
+            ))}
+          </View>
+        ) : null}
+
+        {state.notifications.length > 0 ? (
+          <View style={styles.card}>
+            <Text style={styles.cardTitle}>Recent activity ({state.notifications.length})</Text>
+            {state.notifications.map((n, idx) => (
+              <EditorialListRow
+                key={n.id}
+                initials={getInitials(n.title, 'AL')}
+                avatarTone={n.read ? 'neutral' : 'cream'}
+                title={n.title}
+                subtitle={n.message}
+                pillText={n.read ? 'Read' : 'New'}
+                pillTone={n.read ? 'neutral' : 'warning'}
+                unreadDot={!n.read}
+                isFirst={idx === 0}
+              />
+            ))}
+          </View>
+        ) : null}
+
+        <EmptyStateCard
+          title="You are all caught up"
+          subtitle="Booking, checkout, payment and housekeeping alerts stay live."
+        />
       </ScrollView>
     );
   }
@@ -2115,14 +2167,14 @@ export const FinanceGovernanceModulesScreen: React.FC<Props> = ({ moduleId }) =>
           </View>
         )}
 
-        {(cfgTab === 'payment_mode' || cfgTab === 'shift' || cfgTab === 'master') && (
+        {(cfgTab === 'payment_mode' || cfgTab === 'shift' || cfgTab === 'master' || cfgTab === 'all') && (
           <View style={styles.card}>
             <Text style={styles.cardTitle}>
               {cfgTab === 'payment_mode'
                 ? 'Active Payment Modes & UPI'
                 : cfgTab === 'shift'
                 ? 'Reception Shift & Check-In Timings'
-                : 'Master Setup & Property Defaults'}
+                : 'Master Setup & Daily Sales Email'}
             </Text>
             <Text style={styles.rowSub}>
               {cfgTab === 'payment_mode'
@@ -2131,6 +2183,42 @@ export const FinanceGovernanceModulesScreen: React.FC<Props> = ({ moduleId }) =>
                 ? `Check-In: ${profCheckInTime} • Check-Out: ${profCheckOutTime} • Reception Shifts: Morning (8-4), Evening (2-10), Night (10-6).`
                 : `Invoice Prefix: ${profInvPrefix} • GRC Prefix: ${profGrcPrefix} • Water Bottle Rate: ₹${profWaterBottleRate} • Room GST: ${profRoomGstRate}% • Food GST: ${profFoodGstRate}%.`}
             </Text>
+            {(cfgTab === 'master' || cfgTab === 'all') && (
+              <TouchableOpacity
+                disabled={sendingDailyEmail}
+                onPress={async () => {
+                  if (!session) return;
+                  setSendingDailyEmail(true);
+                  const res = await sendDailySalesReportNowApi(session);
+                  setSendingDailyEmail(false);
+                  if (res.ok) {
+                    Alert.alert(
+                      'Daily Sales Email Sent',
+                      res.message || `Daily sales report sent to ${profEmail || 'configured hotel email'}.`
+                    );
+                  } else {
+                    Alert.alert(
+                      'Email Dispatch Failed',
+                      res.error || 'Ensure hotel email & SMTP / Daily Sales email settings are configured.'
+                    );
+                  }
+                }}
+                style={[
+                  styles.primaryBtn,
+                  {
+                    marginTop: 10,
+                    flexDirection: 'row',
+                    gap: 8,
+                    opacity: sendingDailyEmail ? 0.65 : 1,
+                  },
+                ]}
+              >
+                <Mail size={15} color={COLORS.espresso} />
+                <Text style={styles.primaryBtnText}>
+                  {sendingDailyEmail ? 'Sending Daily Sales Email...' : 'Send Daily Sales Email Now (v2)'}
+                </Text>
+              </TouchableOpacity>
+            )}
           </View>
         )}
 
@@ -2627,11 +2715,12 @@ const styles = StyleSheet.create({
   },
   twoCol: { flexDirection: 'row', gap: 8 },
   input: {
+    minWidth: 0,
     height: 43,
     borderRadius: 11,
     borderWidth: 1,
     borderColor: COLORS.border,
-    backgroundColor: '#F8FAFC',
+    backgroundColor: '#FCFAF6',
     paddingHorizontal: 11,
     paddingVertical: 0,
     fontSize: 13,
@@ -2657,7 +2746,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingVertical: 10,
     borderTopWidth: 1,
-    borderTopColor: '#F1F5F9',
+    borderTopColor: '#F2EDE3',
     gap: 8,
   },
   rowTitle: { fontSize: 13, fontWeight: '800', color: COLORS.textPrimary },

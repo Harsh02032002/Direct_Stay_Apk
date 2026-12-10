@@ -1,223 +1,207 @@
-import React, { useEffect, useRef } from 'react';
-import {
-  View,
-  Text,
-  TouchableOpacity,
-  ScrollView,
-  StyleSheet,
-  useWindowDimensions,
-} from 'react-native';
+import React from 'react';
+import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
-  LayoutDashboard,
-  CalendarDays,
-  CalendarCheck2,
-  ReceiptText,
-  BedDouble,
-  Sparkles,
-  UtensilsCrossed,
-  Globe,
-  Boxes,
-  Globe2,
-  Wallet,
-  FileBarChart2,
+  Home,
+  BarChart2,
   Users,
-  KeyRound,
-  ShieldCheck,
-  Bell,
-  Settings,
+  LayoutGrid,
+  Calendar,
+  BedDouble,
+  CheckSquare,
+  UtensilsCrossed,
 } from 'lucide-react-native';
 import { AdminModuleId } from '../types/pms';
 import { COLORS } from '../theme/colors';
 
 export type AdminBottomTab = AdminModuleId;
+export type AppRoleGroup = 'admin' | 'front_office' | 'staff';
+
+export function resolveRoleGroup(rawRole?: string): AppRoleGroup {
+  const r = String(rawRole || '').toLowerCase();
+  if (r.includes('housekeep') || r.includes('clean') || r.includes('waiter') || r.includes('kitchen') || r.includes('restaurant') || r.includes('chef')) {
+    return 'staff';
+  }
+  if (r.includes('front') || r.includes('recept') || r.includes('desk')) {
+    return 'front_office';
+  }
+  return 'admin';
+}
+
+export function resolveRoleDisplayLabel(rawRole?: string): string {
+  const grp = resolveRoleGroup(rawRole);
+  if (grp === 'staff') return rawRole?.trim() || 'Hotel Staff';
+  if (grp === 'front_office') return rawRole?.trim() || 'Front Office Manager';
+  return 'Hotel Admin';
+}
 
 interface BottomTabBarProps {
   activeModule: AdminModuleId;
+  roleGroup?: AppRoleGroup;
   onSelectModule: (mod: AdminModuleId) => void;
-  onOpenDrawer: () => void;
+  onOpenDrawer?: () => void;
   badges?: Partial<Record<AdminModuleId, number>>;
   dirtyCount?: number;
   unpaidCount?: number;
   alertCount?: number;
 }
 
-const TAB_WIDTH = 76;
-const TAB_GAP = 4;
-
-const TABS: Array<{
-  key: AdminModuleId;
+interface TabDef {
+  id: string;
+  target: AdminModuleId;
   label: string;
   Icon: any;
-}> = [
-  { key: 'dashboard', label: 'Home', Icon: LayoutDashboard },
-  { key: 'stayOverview', label: 'Stay Map', Icon: CalendarDays },
-  { key: 'frontDesk', label: 'Front Desk', Icon: CalendarCheck2 },
-  { key: 'rooms', label: 'Rooms', Icon: BedDouble },
-  { key: 'invoice', label: 'Invoices', Icon: ReceiptText },
-  { key: 'housekeeping', label: 'Cleaning', Icon: Sparkles },
-  { key: 'pos', label: 'POS', Icon: UtensilsCrossed },
-  { key: 'bookingEngine', label: 'Booking', Icon: Globe },
-  { key: 'finance', label: 'Finance', Icon: Wallet },
-  { key: 'reports', label: 'Reports', Icon: FileBarChart2 },
-  { key: 'inventory', label: 'Inventory', Icon: Boxes },
-  { key: 'otaManager', label: 'OTA', Icon: Globe2 },
-  { key: 'staff', label: 'HRM', Icon: Users },
-  { key: 'userList', label: 'Users', Icon: KeyRound },
-  { key: 'auditLogs', label: 'Audit', Icon: ShieldCheck },
-  { key: 'notifications', label: 'Alerts', Icon: Bell },
-  { key: 'profile', label: 'Settings', Icon: Settings },
-];
+  matches: AdminModuleId[];
+}
+
+const ROLE_TABS: Record<AppRoleGroup, TabDef[]> = {
+  admin: [
+    { id: 'home', target: 'dashboard', label: 'Home', Icon: Home, matches: ['dashboard', 'stayOverview'] },
+    { id: 'reports', target: 'reports', label: 'Reports', Icon: BarChart2, matches: ['reports'] },
+    { id: 'team', target: 'staff', label: 'Team', Icon: Users, matches: ['staff', 'userList'] },
+    {
+      id: 'more',
+      target: 'more',
+      label: 'More',
+      Icon: LayoutGrid,
+      matches: ['more', 'frontDesk', 'rooms', 'housekeeping', 'pos', 'invoice', 'finance', 'inventory', 'otaManager', 'bookingEngine', 'auditLogs', 'notifications', 'profile'],
+    },
+  ],
+  front_office: [
+    { id: 'home', target: 'dashboard', label: 'Home', Icon: Home, matches: ['dashboard', 'stayOverview'] },
+    { id: 'bookings', target: 'frontDesk', label: 'Bookings', Icon: Calendar, matches: ['frontDesk', 'invoice'] },
+    { id: 'rooms', target: 'rooms', label: 'Rooms', Icon: BedDouble, matches: ['rooms', 'housekeeping'] },
+    {
+      id: 'more',
+      target: 'more',
+      label: 'More',
+      Icon: LayoutGrid,
+      matches: ['more', 'pos', 'finance', 'reports', 'inventory', 'staff', 'userList', 'otaManager', 'bookingEngine', 'auditLogs', 'notifications', 'profile'],
+    },
+  ],
+  staff: [
+    { id: 'tasks', target: 'housekeeping', label: 'My tasks', Icon: CheckSquare, matches: ['housekeeping', 'dashboard'] },
+    { id: 'orders', target: 'pos', label: 'Orders', Icon: UtensilsCrossed, matches: ['pos'] },
+    { id: 'rooms', target: 'rooms', label: 'Rooms', Icon: BedDouble, matches: ['rooms'] },
+    {
+      id: 'more',
+      target: 'more',
+      label: 'More',
+      Icon: LayoutGrid,
+      matches: ['more', 'frontDesk', 'invoice', 'finance', 'reports', 'inventory', 'staff', 'userList', 'otaManager', 'bookingEngine', 'auditLogs', 'notifications', 'profile', 'stayOverview'],
+    },
+  ],
+};
 
 export const BottomTabBar: React.FC<BottomTabBarProps> = ({
   activeModule,
+  roleGroup = 'admin',
   onSelectModule,
   badges = {},
   dirtyCount = 0,
-  unpaidCount = 0,
-  alertCount = 0,
 }) => {
   const insets = useSafeAreaInsets();
-  const { width: screenWidth } = useWindowDimensions();
-  const scrollRef = useRef<ScrollView | null>(null);
+  const tabs = ROLE_TABS[roleGroup] || ROLE_TABS.admin;
 
-  useEffect(() => {
-    const idx = TABS.findIndex((t) => t.key === activeModule);
-    if (idx < 0 || !scrollRef.current) return;
-    const itemCenter = idx * (TAB_WIDTH + TAB_GAP) + TAB_WIDTH / 2 + 8;
-    const targetX = Math.max(0, itemCenter - screenWidth / 2);
-    scrollRef.current.scrollTo({ x: targetX, animated: true });
-  }, [activeModule, screenWidth]);
-
-  const resolveBadge = (key: AdminModuleId): number => {
-    if (typeof badges[key] === 'number' && (badges[key] || 0) > 0) {
-      return badges[key] || 0;
+  const badgeForTab = (tab: TabDef): number => {
+    if (tab.target === 'rooms' || tab.target === 'housekeeping') {
+      return badges[tab.target] || dirtyCount || 0;
     }
-    if ((key === 'rooms' || key === 'housekeeping') && dirtyCount > 0) return dirtyCount;
-    if (key === 'invoice' && unpaidCount > 0) return unpaidCount;
-    if (key === 'notifications' && alertCount > 0) return alertCount;
-    return 0;
+    return badges[tab.target] || 0;
   };
 
   return (
-    <View style={[styles.wrapper, { paddingBottom: Math.max(insets.bottom, 6) }]}>
-      <View style={styles.goldTopHairline} />
-      <ScrollView
-        ref={scrollRef}
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        bounces
-        decelerationRate="fast"
-        contentContainerStyle={styles.scrollRow}
-      >
-        {TABS.map(({ key, label, Icon }) => {
-          const isActive = activeModule === key;
-          const badge = resolveBadge(key);
+    <View style={[styles.wrapper, { paddingBottom: Math.max(insets.bottom, 8) }]}>
+      <View style={styles.row}>
+        {tabs.map((tab) => {
+          const isActive = tab.matches.includes(activeModule);
+          const badge = badgeForTab(tab);
+          const IconComp = tab.Icon;
 
           return (
             <TouchableOpacity
-              key={key}
-              activeOpacity={0.8}
-              onPress={() => onSelectModule(key)}
-              style={[styles.tabBtn, isActive && styles.tabBtnActive]}
+              key={tab.id}
+              activeOpacity={0.78}
+              onPress={() => onSelectModule(tab.target)}
+              style={styles.tabBtn}
             >
-              {isActive && <View style={styles.activePillIndicator} />}
-              <View style={styles.iconBox}>
-                <Icon
-                  size={19}
-                  color={isActive ? COLORS.goldBright : '#A89A8E'}
-                  strokeWidth={isActive ? 2.4 : 1.9}
+              <View style={styles.iconWrap}>
+                <IconComp
+                  size={20}
+                  color={isActive ? COLORS.gold : COLORS.textSecondary}
+                  strokeWidth={isActive ? 2 : 1.75}
                 />
-                {badge > 0 && (
+                {badge > 0 && tab.id !== 'more' ? (
                   <View style={styles.badge}>
                     <Text style={styles.badgeText}>{badge > 99 ? '99+' : badge}</Text>
                   </View>
-                )}
+                ) : null}
               </View>
-              <Text style={[styles.label, isActive && styles.labelActive]} numberOfLines={1}>
-                {label}
+              <Text
+                style={[styles.label, isActive && styles.labelActive]}
+                numberOfLines={1}
+              >
+                {tab.label}
               </Text>
             </TouchableOpacity>
           );
         })}
-      </ScrollView>
+      </View>
     </View>
   );
 };
 
 const styles = StyleSheet.create({
   wrapper: {
-    backgroundColor: COLORS.espresso,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: -4 },
-    shadowOpacity: 0.24,
-    shadowRadius: 8,
-    elevation: 16,
+    backgroundColor: COLORS.card,
+    borderTopWidth: 1,
+    borderTopColor: COLORS.border,
+    paddingTop: 8,
+    paddingHorizontal: 8,
   },
-  goldTopHairline: {
-    height: 1.5,
-    backgroundColor: COLORS.gold,
-    opacity: 0.55,
-  },
-  scrollRow: {
+  row: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 8,
-    paddingTop: 6,
-    paddingBottom: 2,
-    gap: TAB_GAP,
+    justifyContent: 'space-around',
   },
   tabBtn: {
-    width: TAB_WIDTH,
+    flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 6,
-    paddingHorizontal: 4,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: 'transparent',
+    minHeight: 44,
+    gap: 3,
+  },
+  iconWrap: {
     position: 'relative',
-  },
-  tabBtnActive: {
-    backgroundColor: '#261D16',
-    borderColor: 'rgba(196, 154, 58, 0.45)',
-  },
-  activePillIndicator: {
-    position: 'absolute',
-    top: -1,
-    width: 26,
-    height: 2.5,
-    borderRadius: 3,
-    backgroundColor: COLORS.goldBright,
-  },
-  iconBox: {
-    position: 'relative',
-    marginBottom: 3,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   badge: {
     position: 'absolute',
-    top: -5,
+    top: -4,
     right: -10,
-    backgroundColor: COLORS.rose,
-    borderRadius: 9,
     minWidth: 15,
     height: 15,
     paddingHorizontal: 3.5,
+    borderRadius: 8,
+    backgroundColor: COLORS.rose,
     alignItems: 'center',
     justifyContent: 'center',
+    borderWidth: 1.5,
+    borderColor: COLORS.card,
   },
   badgeText: {
     color: '#FFFFFF',
     fontSize: 8.5,
-    fontWeight: '800',
+    fontWeight: '700',
   },
   label: {
-    fontSize: 10,
-    fontWeight: '600',
-    color: '#A89A8E',
+    fontSize: 10.5,
+    fontWeight: '500',
+    color: COLORS.textSecondary,
   },
   labelActive: {
-    color: COLORS.goldBright,
-    fontWeight: '800',
+    color: COLORS.goldDark,
+    fontWeight: '600',
   },
 });

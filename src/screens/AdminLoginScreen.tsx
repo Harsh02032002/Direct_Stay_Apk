@@ -10,9 +10,16 @@ import {
   Platform,
   ScrollView,
 } from 'react-native';
-import { Building2, Lock, User, Eye, EyeOff, ShieldCheck, AlertTriangle, Mail, KeyRound, ArrowLeft } from 'lucide-react-native';
+import {
+  Mail,
+  Eye,
+  EyeOff,
+  ShieldCheck,
+  AlertTriangle,
+  ArrowLeft,
+} from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { COLORS } from '../theme/colors';
+import { COLORS, RADII } from '../theme/colors';
 import {
   LIVE_API_BASE_URL,
   loginHotelAdminApi,
@@ -31,6 +38,7 @@ export const AdminLoginScreen: React.FC<AdminLoginScreenProps> = ({ onLoginSucce
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showPass, setShowPass] = useState(false);
+  const [focusedField, setFocusedField] = useState<'user' | 'pass' | null>(null);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [blockInfo, setBlockInfo] = useState<{ type: string; hotelName?: string } | null>(null);
@@ -96,6 +104,7 @@ export const AdminLoginScreen: React.FC<AdminLoginScreenProps> = ({ onLoginSucce
     setFpNewPass('');
     setFpConfirmPass('');
     setForgotStep('request');
+    setForgotMode(false);
   };
 
   const handleSignIn = async () => {
@@ -130,183 +139,28 @@ export const AdminLoginScreen: React.FC<AdminLoginScreenProps> = ({ onLoginSucce
         contentContainerStyle={[
           styles.scroll,
           {
-            paddingTop: Math.max(insets.top + 16, 40),
-            paddingBottom: Math.max(insets.bottom + 24, 36),
+            paddingTop: Math.max(insets.top + 8, 24),
+            paddingBottom: Math.max(insets.bottom + 24, 32),
           },
         ]}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="interactive"
       >
-        {/* Luxury Crest & Badge (Matches DirectStay /admin Web Portal) */}
-        <View style={styles.brandBox}>
-          <View style={styles.iconCrest}>
-            <Building2 size={30} color={COLORS.espresso} strokeWidth={2.3} />
+        {/* Top App Brand Header (Exact match to 002 – Sign in) */}
+        <View style={styles.topHeader}>
+          <View style={styles.dLogoSm}>
+            <Text style={styles.dLogoSmText}>D</Text>
           </View>
-          <View style={styles.portalBadge}>
-            <ShieldCheck size={12} color={COLORS.goldDark} />
-            <Text style={styles.portalBadgeText}>PROPERTY OPERATIONS DESK • /ADMIN</Text>
+          <View>
+            <Text style={styles.brandTitle}>DirectStay</Text>
+            <Text style={styles.brandSub}>{forgotMode ? 'Account recovery' : 'Sign in'}</Text>
           </View>
-          <Text style={styles.title}>DirectStay Admin</Text>
-          <Text style={styles.subtitle}>
-            Front Desk, Reservations, Check-In/Out, Rooms, GST Billing & Operations
-          </Text>
         </View>
 
-        {/* Login Card */}
-        <View style={styles.card}>
-          {blockInfo ? (
-            <View style={styles.blockedBox}>
-              <AlertTriangle size={26} color={COLORS.amber} />
-              <Text style={styles.blockedTitle}>
-                Account {blockInfo.type}: {blockInfo.hotelName}
-              </Text>
-              <Text style={styles.blockedSub}>
-                All your hotel data is safely preserved. Renew or activate your membership on directstay.online or contact our WhatsApp billing desk (+91 7978563771).
-              </Text>
-              <TouchableOpacity
-                onPress={() =>
-                  openWhatsAppSafe(
-                    '917978563771',
-                    `Hello DirectStay Billing Team, my property "${blockInfo.hotelName}" is showing "${blockInfo.type}". Please help with renewal.`
-                  )
-                }
-                style={[styles.signInBtn, { backgroundColor: '#16A34A', width: '100%', marginTop: 4 }]}
-              >
-                <Text style={[styles.signInBtnText, { color: '#FFFFFF' }]}>
-                  WhatsApp Billing Support (+91 7978563771)
-                </Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                onPress={() => setBlockInfo(null)}
-                style={styles.secondaryBtn}
-              >
-                <Text style={styles.secondaryBtnText}>Back to Sign In</Text>
-              </TouchableOpacity>
-            </View>
-          ) : forgotMode ? (
-            <View>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 6 }}>
-                <Mail size={18} color={COLORS.goldDark} />
-                <Text style={{ fontSize: 16, fontWeight: '800', color: COLORS.textPrimary }}>
-                  Forgot Password (Email OTP)
-                </Text>
-              </View>
-              <Text style={{ fontSize: 12, color: COLORS.textSecondary, marginBottom: 14, lineHeight: 17 }}>
-                {forgotStep === 'request'
-                  ? 'Enter your Login Username only. A 6-digit OTP will be sent strictly to the registered email saved on your account.'
-                  : `Enter the 6-digit OTP sent to your registered email (${fpMaskedEmail || 'on file'}) and set a new password.`}
-              </Text>
-
-              {fpFeedback ? (
-                <View
-                  style={[
-                    styles.errorBanner,
-                    fpFeedback.ok && {
-                      backgroundColor: '#ECFDF5',
-                      borderColor: '#A7F3D0',
-                    },
-                  ]}
-                >
-                  <Text style={[styles.errorText, fpFeedback.ok && { color: '#065F46' }]}>
-                    {fpFeedback.text}
-                  </Text>
-                </View>
-              ) : null}
-
-              <View style={styles.fieldGroup}>
-                <Text style={styles.label}>LOGIN USERNAME</Text>
-                <View style={styles.inputRow}>
-                  <User size={17} color={COLORS.goldDark} />
-                  <TextInput
-                    value={fpIdentifier}
-                    onChangeText={setFpIdentifier}
-                    editable={forgotStep === 'request'}
-                    placeholder="Enter Hotel Admin or Staff Username"
-                    placeholderTextColor={COLORS.textMuted}
-                    autoCapitalize="none"
-                    autoCorrect={false}
-                    style={[styles.input, forgotStep === 'verify' && { opacity: 0.65 }]}
-                  />
-                </View>
-                <Text style={{ fontSize: 11, color: COLORS.goldDark, marginTop: 6, fontWeight: '600' }}>
-                  🔒 OTP goes ONLY to your registered account email — custom email entry is disabled.
-                </Text>
-              </View>
-
-              {forgotStep === 'verify' && (
-                <>
-                  <View style={styles.fieldGroup}>
-                    <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 7 }}>
-                      <Text style={[styles.label, { marginBottom: 0 }]}>6-DIGIT EMAIL OTP</Text>
-                      <TouchableOpacity disabled={fpLoading} onPress={handleRequestOtp}>
-                        <Text style={{ fontSize: 11.5, fontWeight: '800', color: COLORS.goldDark }}>
-                          Resend OTP
-                        </Text>
-                      </TouchableOpacity>
-                    </View>
-                    <View style={styles.inputRow}>
-                      <KeyRound size={17} color={COLORS.goldDark} />
-                      <TextInput
-                        value={fpOtp}
-                        onChangeText={(t) => setFpOtp(t.replace(/\D/g, '').slice(0, 6))}
-                        keyboardType="number-pad"
-                        maxLength={6}
-                        placeholder="Enter 6-digit OTP"
-                        placeholderTextColor={COLORS.textMuted}
-                        style={[styles.input, { letterSpacing: 6, fontWeight: '800' }]}
-                      />
-                    </View>
-                  </View>
-
-                  <View style={styles.fieldGroup}>
-                    <Text style={styles.label}>NEW PASSWORD (MIN 6 CHARS)</Text>
-                    <View style={styles.inputRow}>
-                      <Lock size={17} color={COLORS.goldDark} />
-                      <TextInput
-                        value={fpNewPass}
-                        onChangeText={setFpNewPass}
-                        secureTextEntry
-                        placeholder="Enter new password"
-                        placeholderTextColor={COLORS.textMuted}
-                        autoCapitalize="none"
-                        style={styles.input}
-                      />
-                    </View>
-                  </View>
-
-                  <View style={styles.fieldGroup}>
-                    <Text style={styles.label}>CONFIRM NEW PASSWORD</Text>
-                    <View style={styles.inputRow}>
-                      <Lock size={17} color={COLORS.goldDark} />
-                      <TextInput
-                        value={fpConfirmPass}
-                        onChangeText={setFpConfirmPass}
-                        secureTextEntry
-                        placeholder="Repeat new password"
-                        placeholderTextColor={COLORS.textMuted}
-                        autoCapitalize="none"
-                        style={styles.input}
-                      />
-                    </View>
-                  </View>
-                </>
-              )}
-
-              <TouchableOpacity
-                activeOpacity={0.85}
-                disabled={fpLoading}
-                onPress={forgotStep === 'request' ? handleRequestOtp : handleVerifyReset}
-                style={[styles.signInBtn, fpLoading && { opacity: 0.7 }]}
-              >
-                {fpLoading ? (
-                  <ActivityIndicator color={COLORS.espresso} />
-                ) : (
-                  <Text style={styles.signInBtnText}>
-                    {forgotStep === 'request' ? 'Send 6-Digit Email OTP' : 'Verify OTP & Reset Password'}
-                  </Text>
-                )}
-              </TouchableOpacity>
-
+        {/* Page Heading */}
+        <View style={styles.headBlock}>
+          {forgotMode ? (
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
               <TouchableOpacity
                 onPress={() => {
                   if (forgotStep === 'verify') {
@@ -318,31 +172,223 @@ export const AdminLoginScreen: React.FC<AdminLoginScreenProps> = ({ onLoginSucce
                     setFpFeedback(null);
                   }
                 }}
-                style={[styles.secondaryBtn, { alignItems: 'center', flexDirection: 'row', justifyContent: 'center', gap: 6, marginTop: 12 }]}
+                style={styles.backBtn}
               >
-                <ArrowLeft size={14} color={COLORS.espresso} />
-                <Text style={styles.secondaryBtnText}>
-                  {forgotStep === 'verify' ? 'Change Account ID' : 'Back to Sign In'}
-                </Text>
+                <ArrowLeft size={18} color={COLORS.textPrimary} />
               </TouchableOpacity>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.locCaps}>
+                  {forgotStep === 'request'
+                    ? 'STEP 1 OF 2 · IDENTIFY ACCOUNT'
+                    : 'STEP 2 OF 2 · VERIFY OTP'}
+                </Text>
+                <Text style={styles.pageTitle}>
+                  {forgotStep === 'request' ? 'Reset password' : 'Enter verification code'}
+                </Text>
+              </View>
             </View>
           ) : (
             <>
-              {errorMsg ? (
-                <View style={styles.errorBanner}>
-                  <Text style={styles.errorText}>{errorMsg}</Text>
+              <Text style={styles.locCaps}>DIRECTSTAY · HOSPITALITY PMS</Text>
+              <Text style={styles.pageTitle}>Welcome back</Text>
+            </>
+          )}
+        </View>
+
+        {/* Center Monogram (Sign in mode only) */}
+        {!forgotMode && !blockInfo ? (
+          <View style={styles.centerCrest}>
+            <View style={styles.dLogoLg}>
+              <Text style={styles.dLogoLgText}>D</Text>
+            </View>
+            <Text style={styles.centerCaption}>Sign in to your DirectStay hotel account</Text>
+          </View>
+        ) : null}
+
+        {/* Progress Bar (Forgot mode) */}
+        {forgotMode ? (
+          <View style={styles.stepBar}>
+            <View style={[styles.stepSeg, styles.stepSegDone]} />
+            <View style={[styles.stepSeg, forgotStep === 'verify' && styles.stepSegDone]} />
+          </View>
+        ) : null}
+
+        {/* White Card */}
+        <View style={styles.card}>
+          {blockInfo ? (
+            <View style={styles.blockedBox}>
+              <View style={styles.warnIco}>
+                <AlertTriangle size={24} color={COLORS.amber} />
+              </View>
+              <Text style={styles.blockedTitle}>
+                Account {blockInfo.type}: {blockInfo.hotelName}
+              </Text>
+              <Text style={styles.blockedSub}>
+                Your hotel data is safely preserved. Renew or activate your membership on directstay.online or contact our WhatsApp billing desk (+91 79785 63771).
+              </Text>
+              <TouchableOpacity
+                onPress={() =>
+                  openWhatsAppSafe(
+                    '917978563771',
+                    `Hello DirectStay Billing Team, my property "${blockInfo.hotelName}" is showing "${blockInfo.type}". Please help with renewal.`
+                  )
+                }
+                style={[styles.primaryBtn, { width: '100%' }]}
+              >
+                <Text style={styles.primaryBtnText}>WhatsApp Billing Support</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={() => setBlockInfo(null)}
+                style={[styles.secondaryBtn, { width: '100%' }]}
+              >
+                <Text style={styles.secondaryBtnText}>Back to sign in</Text>
+              </TouchableOpacity>
+            </View>
+          ) : forgotMode ? (
+            <View style={{ gap: 14 }}>
+              <View>
+                <Text style={styles.cardHead}>
+                  {forgotStep === 'request' ? 'Forgot password' : 'Check your registered email'}
+                </Text>
+                <Text style={styles.cardSub}>
+                  {forgotStep === 'request'
+                    ? 'Enter your username. A 6-digit OTP will be sent strictly to the registered email on your account.'
+                    : `Enter the 6-digit OTP sent to ${fpMaskedEmail || 'your registered email'} and set a new password.`}
+                </Text>
+              </View>
+
+              {fpFeedback ? (
+                <View
+                  style={[
+                    styles.banner,
+                    fpFeedback.ok && {
+                      backgroundColor: COLORS.emeraldSoft,
+                      borderColor: COLORS.emeraldBorder,
+                    },
+                  ]}
+                >
+                  <Text style={[styles.bannerText, fpFeedback.ok && { color: COLORS.emerald }]}>
+                    {fpFeedback.text}
+                  </Text>
                 </View>
               ) : null}
 
-              <View style={styles.fieldGroup}>
-                <Text style={styles.label}>ADMIN / STAFF USERNAME OR EMAIL</Text>
+              <View style={styles.field}>
+                <Text style={styles.label}>LOGIN USERNAME</Text>
                 <View style={styles.inputRow}>
-                  <User size={17} color={COLORS.goldDark} />
+                  <TextInput
+                    value={fpIdentifier}
+                    onChangeText={setFpIdentifier}
+                    editable={forgotStep === 'request'}
+                    placeholder="Hotel Admin or Staff username"
+                    placeholderTextColor="#ABA397"
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    style={[styles.input, forgotStep === 'verify' && { opacity: 0.65 }]}
+                  />
+                  <Mail size={16} color={COLORS.textSecondary} />
+                </View>
+              </View>
+
+              {forgotStep === 'verify' ? (
+                <>
+                  <View style={styles.field}>
+                    <View style={styles.labelRow}>
+                      <Text style={styles.label}>6-DIGIT OTP CODE</Text>
+                      <TouchableOpacity disabled={fpLoading} onPress={handleRequestOtp}>
+                        <Text style={styles.goldLink}>Resend code</Text>
+                      </TouchableOpacity>
+                    </View>
+                    <View style={[styles.inputRow, styles.inputRowFocused]}>
+                      <TextInput
+                        value={fpOtp}
+                        onChangeText={(t) => setFpOtp(t.replace(/\D/g, '').slice(0, 6))}
+                        keyboardType="number-pad"
+                        maxLength={6}
+                        placeholder="000000"
+                        placeholderTextColor="#ABA397"
+                        style={[styles.input, { letterSpacing: 8, fontWeight: '700', fontSize: 17 }]}
+                      />
+                    </View>
+                  </View>
+
+                  <View style={styles.field}>
+                    <Text style={styles.label}>NEW PASSWORD (MIN 6 CHARS)</Text>
+                    <View style={styles.inputRow}>
+                      <TextInput
+                        value={fpNewPass}
+                        onChangeText={setFpNewPass}
+                        secureTextEntry
+                        placeholder="Enter new password"
+                        placeholderTextColor="#ABA397"
+                        autoCapitalize="none"
+                        style={styles.input}
+                      />
+                    </View>
+                  </View>
+
+                  <View style={styles.field}>
+                    <Text style={styles.label}>CONFIRM NEW PASSWORD</Text>
+                    <View style={styles.inputRow}>
+                      <TextInput
+                        value={fpConfirmPass}
+                        onChangeText={setFpConfirmPass}
+                        secureTextEntry
+                        placeholder="Repeat new password"
+                        placeholderTextColor="#ABA397"
+                        autoCapitalize="none"
+                        style={styles.input}
+                      />
+                    </View>
+                  </View>
+                </>
+              ) : null}
+
+              <TouchableOpacity
+                activeOpacity={0.85}
+                disabled={fpLoading}
+                onPress={forgotStep === 'request' ? handleRequestOtp : handleVerifyReset}
+                style={[styles.primaryBtn, fpLoading && { opacity: 0.7 }]}
+              >
+                {fpLoading ? (
+                  <ActivityIndicator color={COLORS.espresso} />
+                ) : (
+                  <Text style={styles.primaryBtnText}>
+                    {forgotStep === 'request' ? 'Send verification code' : 'Verify and update password'}
+                  </Text>
+                )}
+              </TouchableOpacity>
+
+              <View style={styles.securityNote}>
+                <ShieldCheck size={16} color={COLORS.goldDark} />
+                <Text style={styles.securityText}>
+                  OTP is sent only to your registered account email for security.
+                </Text>
+              </View>
+            </View>
+          ) : (
+            <View style={{ gap: 14 }}>
+              {errorMsg ? (
+                <View style={styles.banner}>
+                  <Text style={styles.bannerText}>{errorMsg}</Text>
+                </View>
+              ) : null}
+
+              <View style={styles.field}>
+                <Text style={styles.label}>EMAIL OR USERNAME</Text>
+                <View
+                  style={[
+                    styles.inputRow,
+                    focusedField === 'user' && styles.inputRowFocused,
+                  ]}
+                >
                   <TextInput
                     value={username}
                     onChangeText={setUsername}
-                    placeholder="Enter Hotel Admin or Staff ID"
-                    placeholderTextColor={COLORS.textMuted}
+                    onFocus={() => setFocusedField('user')}
+                    onBlur={() => setFocusedField(null)}
+                    placeholder="you@hotel.com or username"
+                    placeholderTextColor="#ABA397"
                     autoCapitalize="none"
                     autoCorrect={false}
                     textContentType="username"
@@ -350,18 +396,38 @@ export const AdminLoginScreen: React.FC<AdminLoginScreenProps> = ({ onLoginSucce
                     returnKeyType="next"
                     style={styles.input}
                   />
+                  <Mail size={16} color={COLORS.textSecondary} />
                 </View>
               </View>
 
-              <View style={styles.fieldGroup}>
-                <Text style={styles.label}>PASSWORD</Text>
-                <View style={styles.inputRow}>
-                  <Lock size={17} color={COLORS.goldDark} />
+              <View style={styles.field}>
+                <View style={styles.labelRow}>
+                  <Text style={styles.label}>PASSWORD</Text>
+                  <TouchableOpacity
+                    onPress={() => {
+                      setForgotMode(true);
+                      setForgotStep('request');
+                      setFpIdentifier(username.trim());
+                      setFpFeedback(null);
+                      setErrorMsg(null);
+                    }}
+                  >
+                    <Text style={styles.goldLink}>Forgot password?</Text>
+                  </TouchableOpacity>
+                </View>
+                <View
+                  style={[
+                    styles.inputRow,
+                    focusedField === 'pass' && styles.inputRowFocused,
+                  ]}
+                >
                   <TextInput
                     value={password}
                     onChangeText={setPassword}
-                    placeholder="Enter password"
-                    placeholderTextColor={COLORS.textMuted}
+                    onFocus={() => setFocusedField('pass')}
+                    onBlur={() => setFocusedField(null)}
+                    placeholder="Enter your password"
+                    placeholderTextColor="#ABA397"
                     secureTextEntry={!showPass}
                     autoCapitalize="none"
                     textContentType="password"
@@ -370,11 +436,11 @@ export const AdminLoginScreen: React.FC<AdminLoginScreenProps> = ({ onLoginSucce
                     onSubmitEditing={handleSignIn}
                     style={styles.input}
                   />
-                  <TouchableOpacity onPress={() => setShowPass((p) => !p)}>
+                  <TouchableOpacity onPress={() => setShowPass((p) => !p)} hitSlop={8}>
                     {showPass ? (
-                      <EyeOff size={18} color="#9C8F84" />
+                      <EyeOff size={17} color={COLORS.textSecondary} />
                     ) : (
-                      <Eye size={18} color="#9C8F84" />
+                      <Eye size={17} color={COLORS.textSecondary} />
                     )}
                   </TouchableOpacity>
                 </View>
@@ -384,36 +450,35 @@ export const AdminLoginScreen: React.FC<AdminLoginScreenProps> = ({ onLoginSucce
                 activeOpacity={0.85}
                 disabled={loading}
                 onPress={handleSignIn}
-                style={[styles.signInBtn, loading && { opacity: 0.7 }]}
+                style={[styles.primaryBtn, loading && { opacity: 0.7 }]}
               >
                 {loading ? (
                   <ActivityIndicator color={COLORS.espresso} />
                 ) : (
-                  <Text style={styles.signInBtnText}>Sign In to Hotel Admin Desk</Text>
+                  <Text style={styles.primaryBtnText}>Sign in</Text>
                 )}
               </TouchableOpacity>
-
-              <TouchableOpacity
-                onPress={() => {
-                  setForgotMode(true);
-                  setForgotStep('request');
-                  setFpIdentifier(username.trim());
-                  setFpFeedback(null);
-                  setErrorMsg(null);
-                }}
-                style={{ marginTop: 12, alignItems: 'center', paddingVertical: 6 }}
-              >
-                <Text style={{ fontSize: 12.5, fontWeight: '700', color: COLORS.goldDark }}>
-                  Forgot Password? Reset via Email OTP →
-                </Text>
-              </TouchableOpacity>
-
-              <Text style={styles.liveNote}>
-                Connected to Live Cloud API • directstay.online
-              </Text>
-            </>
+            </View>
           )}
         </View>
+
+        {/* Bottom Support Footer */}
+        <TouchableOpacity
+          activeOpacity={0.78}
+          onPress={() =>
+            openWhatsAppSafe(
+              '917978563771',
+              'Hello DirectStay Support, I need help signing in to the DirectStay Mobile App.'
+            )
+          }
+          style={styles.footerWrap}
+        >
+          <Text style={styles.footerText}>
+            Need help signing in?{' '}
+            <Text style={styles.goldLink}>Contact DirectStay support</Text>
+          </Text>
+          <Text style={styles.liveSub}>DirectStay Cloud v2 · directstay.online</Text>
+        </TouchableOpacity>
       </ScrollView>
     </KeyboardAvoidingView>
   );
@@ -426,131 +491,231 @@ const styles = StyleSheet.create({
   },
   scroll: {
     flexGrow: 1,
-    justifyContent: 'center',
-    padding: 22,
+    paddingHorizontal: 16,
   },
-  brandBox: {
-    alignItems: 'center',
-    marginBottom: 24,
-  },
-  iconCrest: {
-    width: 64,
-    height: 64,
-    borderRadius: 20,
-    backgroundColor: COLORS.gold,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 14,
-  },
-  portalBadge: {
+  topHeader: {
+    height: 56,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 12,
-    paddingVertical: 5,
-    borderRadius: 999,
-    backgroundColor: '#FAF0D7',
-    borderWidth: 1,
-    borderColor: COLORS.gold,
-    marginBottom: 10,
+    gap: 10,
   },
-  portalBadgeText: {
-    fontSize: 10,
-    fontWeight: '800',
-    color: COLORS.goldDark,
-    letterSpacing: 0.8,
+  dLogoSm: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    backgroundColor: COLORS.espresso,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  title: {
-    fontSize: 26,
+  dLogoSmText: {
+    color: COLORS.gold,
+    fontSize: 17,
     fontWeight: '800',
+  },
+  brandTitle: {
+    fontSize: 14.5,
+    fontWeight: '700',
     color: COLORS.textPrimary,
-    marginBottom: 6,
   },
-  subtitle: {
-    fontSize: 12.5,
+  brandSub: {
+    fontSize: 11,
     color: COLORS.textSecondary,
-    textAlign: 'center',
-    lineHeight: 18,
-    paddingHorizontal: 12,
   },
-  card: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 22,
-    padding: 20,
+  headBlock: {
+    marginTop: 6,
+    marginBottom: 14,
+  },
+  backBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 11,
+    backgroundColor: COLORS.card,
     borderWidth: 1,
     borderColor: COLORS.border,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  errorBanner: {
+  locCaps: {
+    fontSize: 10,
+    fontWeight: '600',
+    letterSpacing: 0.7,
+    color: COLORS.textSecondary,
+  },
+  pageTitle: {
+    fontSize: 22,
+    fontWeight: '700',
+    color: COLORS.textPrimary,
+    letterSpacing: -0.4,
+    marginTop: 2,
+  },
+  centerCrest: {
+    alignItems: 'center',
+    gap: 10,
+    marginVertical: 14,
+  },
+  dLogoLg: {
+    width: 60,
+    height: 60,
+    borderRadius: 16,
+    backgroundColor: COLORS.espresso,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  dLogoLgText: {
+    color: COLORS.gold,
+    fontSize: 28,
+    fontWeight: '800',
+  },
+  centerCaption: {
+    fontSize: 13,
+    color: COLORS.textSecondary,
+  },
+  stepBar: {
+    flexDirection: 'row',
+    gap: 6,
+    marginBottom: 14,
+  },
+  stepSeg: {
+    flex: 1,
+    height: 3.5,
+    borderRadius: 99,
+    backgroundColor: '#EAE4D8',
+  },
+  stepSegDone: {
+    backgroundColor: COLORS.gold,
+  },
+  card: {
+    backgroundColor: COLORS.card,
+    borderRadius: RADII.card,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    padding: 18,
+  },
+  cardHead: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: COLORS.textPrimary,
+  },
+  cardSub: {
+    fontSize: 12.5,
+    color: COLORS.textSecondary,
+    marginTop: 4,
+    lineHeight: 18,
+  },
+  banner: {
     backgroundColor: COLORS.roseSoft,
     borderColor: COLORS.roseBorder,
     borderWidth: 1,
     padding: 12,
     borderRadius: 12,
-    marginBottom: 14,
   },
-  errorText: {
+  bannerText: {
     color: COLORS.rose,
     fontSize: 12,
     fontWeight: '600',
+    lineHeight: 17,
   },
-  fieldGroup: {
-    marginBottom: 16,
+  field: {
+    gap: 6,
+  },
+  labelRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
   },
   label: {
     fontSize: 10.5,
-    fontWeight: '800',
+    fontWeight: '600',
+    color: COLORS.textSecondary,
+    letterSpacing: 0.5,
+  },
+  goldLink: {
+    fontSize: 12,
+    fontWeight: '600',
     color: COLORS.goldDark,
-    marginBottom: 7,
-    letterSpacing: 0.6,
   },
   inputRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#F8FAFC',
+    backgroundColor: COLORS.surfaceWarm,
     borderWidth: 1,
     borderColor: COLORS.border,
-    borderRadius: 14,
+    borderRadius: RADII.input,
     paddingHorizontal: 13,
-    height: 50,
-    gap: 10,
+    height: 46,
+    gap: 8,
+  },
+  inputRowFocused: {
+    borderColor: COLORS.gold,
+    backgroundColor: COLORS.card,
   },
   input: {
     flex: 1,
     color: COLORS.textPrimary,
-    fontSize: 14,
-    fontWeight: '600',
+    fontSize: 13.5,
+    fontWeight: '500',
+    paddingVertical: 0,
   },
-  signInBtn: {
+  primaryBtn: {
     backgroundColor: COLORS.gold,
-    height: 52,
-    borderRadius: 14,
+    height: 48,
+    borderRadius: RADII.button,
     alignItems: 'center',
     justifyContent: 'center',
-    marginTop: 6,
-    borderWidth: 1,
-    borderColor: COLORS.goldDark,
+    marginTop: 4,
   },
-  signInBtnText: {
+  primaryBtnText: {
     color: COLORS.espresso,
-    fontSize: 14.5,
-    fontWeight: '800',
+    fontSize: 14,
+    fontWeight: '700',
   },
-  liveNote: {
-    marginTop: 14,
-    textAlign: 'center',
-    fontSize: 11,
-    color: COLORS.textMuted,
+  secondaryBtn: {
+    height: 46,
+    borderRadius: RADII.button,
+    backgroundColor: COLORS.card,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  secondaryBtnText: {
+    color: COLORS.textPrimary,
     fontWeight: '600',
+    fontSize: 13.5,
+  },
+  securityNote: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: COLORS.cream,
+    borderWidth: 1,
+    borderColor: COLORS.amberBorder,
+    borderRadius: 12,
+    padding: 11,
+  },
+  securityText: {
+    flex: 1,
+    fontSize: 11.5,
+    color: '#75571A',
+    lineHeight: 16,
   },
   blockedBox: {
     alignItems: 'center',
-    paddingVertical: 12,
+    paddingVertical: 8,
     gap: 10,
+  },
+  warnIco: {
+    width: 48,
+    height: 48,
+    borderRadius: 14,
+    backgroundColor: COLORS.cream,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   blockedTitle: {
     fontSize: 16,
-    fontWeight: '800',
-    color: COLORS.amber,
+    fontWeight: '700',
+    color: COLORS.textPrimary,
     textAlign: 'center',
   },
   blockedSub: {
@@ -559,18 +724,18 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     lineHeight: 18,
   },
-  secondaryBtn: {
-    marginTop: 8,
-    paddingHorizontal: 18,
-    paddingVertical: 10,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: COLORS.gold,
-    backgroundColor: '#FAF0D7',
+  footerWrap: {
+    marginTop: 'auto',
+    paddingTop: 28,
+    alignItems: 'center',
+    gap: 4,
   },
-  secondaryBtnText: {
-    color: COLORS.espresso,
-    fontWeight: '700',
+  footerText: {
     fontSize: 12.5,
+    color: COLORS.textSecondary,
+  },
+  liveSub: {
+    fontSize: 10.5,
+    color: '#ABA397',
   },
 });

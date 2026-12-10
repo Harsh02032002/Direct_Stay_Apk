@@ -29,8 +29,9 @@ function buildAuthHeaders(session: AdminSession, includeJsonContentType = true):
   const headers: Record<string, string> = {
     Accept: 'application/json',
     'x-session-token': session.token,
-    'x-user-role': 'Admin',
+    'x-user-role': session.rawRole || session.role || 'Admin',
     'x-hotel-id': session.hotelId,
+    'x-target-hotel-id': session.hotelId,
     'x-user-name': session.username || 'Admin',
   };
   if (includeJsonContentType) {
@@ -456,6 +457,563 @@ export async function runNightAuditApi(
       return { ok: false, error: json?.error || `HTTP ${res.status}` };
     }
     return { ok: true, data: json };
+  } catch (err: any) {
+    return { ok: false, error: err?.message || 'Network error' };
+  }
+}
+
+// =========================================================================
+// DIRECTSTAY V2 SERVER-AUTHORITATIVE APIS (1:1 PARITY WITH WEB /ADMIN)
+// =========================================================================
+
+export interface FinanceHubSummaryData {
+  hotelId: string;
+  stateRevision?: number;
+  date?: string;
+  fromDate?: string | null;
+  toDate?: string | null;
+  billingSummary?: {
+    totalOperatingRevenue?: number;
+    totalBillingGross?: number;
+    totalPendingBalanceDue?: number;
+    allDatesPendingBalanceDue?: number;
+    allDatesPendingCount?: number;
+    allDatesPendingDueItems?: Array<{
+      id: string;
+      bookingNo?: string;
+      customerName?: string;
+      roomNumbers?: string[];
+      checkInDate?: string;
+      checkOutDate?: string;
+      stayStatus?: string;
+      dueAmount?: number;
+      billTotal?: number;
+      paidAmount?: number;
+    }>;
+    gstBreakdown?: {
+      outputTaxable?: number;
+      outputCgst?: number;
+      outputSgst?: number;
+      totalOutputGst?: number;
+      netGstPayable?: number;
+    };
+  };
+  financialSummary?: {
+    revenue?: {
+      roomRevenue?: number;
+      posDirectRevenue?: number;
+      totalFnbRevenue?: number;
+      totalRecognizedRevenue?: number;
+    };
+    expenses?: {
+      totalOperatingExpensesAccrued?: number;
+      totalOperatingExpensesPaidCash?: number;
+      approvedPaidCount?: number;
+    };
+    profitability?: {
+      netOperatingIncomeAccrual?: number;
+      totalOperatingCashInflow?: number;
+      totalOperatingCashOutflow?: number;
+      netOperatingCashFlow?: number;
+    };
+    receivables?: {
+      totalOutstanding?: number;
+      openCount?: number;
+      overdueCount?: number;
+    };
+  };
+  dayFinancials?: {
+    date?: string;
+    nightlyRevenue?: number;
+    nightlyRoomRevenue?: number;
+    nightlyFnbRevenue?: number;
+    adr?: number;
+    revpar?: number;
+    totalBilling?: number;
+    roomRevenue?: number;
+    posRevenue?: number;
+    paymentReceived?: number;
+    pendingDue?: number;
+    cash?: number;
+    upi?: number;
+    card?: number;
+    expenses?: number;
+    openingCash?: number;
+    expectedClosingCash?: number;
+  };
+  previousDayFinancials?: {
+    date?: string;
+    paymentReceived?: number;
+    totalBilling?: number;
+    expenses?: number;
+    cash?: number;
+    upi?: number;
+    card?: number;
+  };
+  cashDrawer?: {
+    openingCash?: number;
+    cashInToday?: number;
+    upiInToday?: number;
+    iciciInToday?: number;
+    cashExpensesOutToday?: number;
+    expectedClosingCash?: number;
+  };
+}
+
+export interface DailyCollectionReportData {
+  hotelId: string;
+  selectedDate?: string;
+  fromDate?: string;
+  toDate?: string;
+  openingBalance?: number;
+  expectedClosingCash?: number;
+  totalExpenseAmt?: number;
+  reportRows?: any[];
+  dailyExpenses?: any[];
+  totals?: {
+    openingBalance?: number;
+    roomTariff?: number;
+    gst?: number;
+    totalRoom?: number;
+    food?: number;
+    waterBottle?: number;
+    laundry?: number;
+    anyOthers?: number;
+    totalExtra?: number;
+    grandTotal?: number;
+    cash?: number;
+    upi?: number;
+    icici?: number;
+    totalPayment?: number;
+    balanceDue?: number;
+  };
+}
+
+export interface ManagedPropertySummary {
+  id: string;
+  name: string;
+  ownerName?: string;
+  gstNumber?: string;
+  phoneNumber?: string;
+  emailAddress?: string;
+  address?: string;
+  logoUrl?: string;
+  subscriptionPlan?: string;
+  status: 'Approved' | 'Pending' | 'Rejected' | 'Expired' | string;
+  parentHotelId?: string;
+  propertyRequestedAt?: string;
+}
+
+export async function fetchFinanceHubSummaryApi(
+  session: AdminSession,
+  params: { date?: string; fromDate?: string; toDate?: string; includePreviousDay?: boolean } = {},
+  apiBaseUrl: string = LIVE_API_BASE_URL
+): Promise<{ ok: boolean; data?: FinanceHubSummaryData; error?: string }> {
+  try {
+    const qs = new URLSearchParams();
+    qs.set('hotelId', session.hotelId);
+    if (params.fromDate && params.toDate) {
+      qs.set('fromDate', params.fromDate);
+      qs.set('toDate', params.toDate);
+      if (params.toDate) qs.set('date', params.toDate);
+    } else if (params.date) {
+      qs.set('date', params.date);
+    }
+    if (params.includePreviousDay) qs.set('includePreviousDay', '1');
+
+    const res = await fetch(`${apiBaseUrl}/api/finance/hub-summary?${qs.toString()}`, {
+      method: 'GET',
+      headers: buildAuthHeaders(session, false),
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok || json?.success === false) {
+      return { ok: false, error: json?.error || `HTTP ${res.status}` };
+    }
+    return { ok: true, data: json as FinanceHubSummaryData };
+  } catch (err: any) {
+    return { ok: false, error: err?.message || 'Network error loading finance hub summary' };
+  }
+}
+
+export async function fetchDailyCollectionApi(
+  session: AdminSession,
+  params: { date?: string; fromDate?: string; toDate?: string; search?: string } = {},
+  apiBaseUrl: string = LIVE_API_BASE_URL
+): Promise<{ ok: boolean; data?: DailyCollectionReportData; error?: string }> {
+  try {
+    const qs = new URLSearchParams();
+    qs.set('hotelId', session.hotelId);
+    if (params.fromDate && params.toDate) {
+      qs.set('fromDate', params.fromDate);
+      qs.set('toDate', params.toDate);
+    } else if (params.date) {
+      qs.set('date', params.date);
+    }
+    if (params.search) qs.set('search', params.search);
+
+    const res = await fetch(`${apiBaseUrl}/api/reports/daily-collection?${qs.toString()}`, {
+      method: 'GET',
+      headers: buildAuthHeaders(session, false),
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok || json?.success === false) {
+      return { ok: false, error: json?.error || `HTTP ${res.status}` };
+    }
+    return { ok: true, data: json as DailyCollectionReportData };
+  } catch (err: any) {
+    return { ok: false, error: err?.message || 'Network error loading daily collection' };
+  }
+}
+
+export async function fetchMyPropertiesApi(
+  session: AdminSession,
+  apiBaseUrl: string = LIVE_API_BASE_URL
+): Promise<{
+  ok: boolean;
+  currentHotelId?: string;
+  canManage?: boolean;
+  properties?: ManagedPropertySummary[];
+  error?: string;
+}> {
+  try {
+    const res = await fetch(`${apiBaseUrl}/api/hotels/my-properties`, {
+      method: 'GET',
+      headers: buildAuthHeaders(session, false),
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok || json?.success === false) {
+      return { ok: false, error: json?.error || `HTTP ${res.status}` };
+    }
+    return {
+      ok: true,
+      currentHotelId: json.currentHotelId,
+      canManage: Boolean(json.canManage),
+      properties: Array.isArray(json.properties) ? json.properties : [],
+    };
+  } catch (err: any) {
+    return { ok: false, error: err?.message || 'Could not load properties' };
+  }
+}
+
+export async function switchPropertyApi(
+  session: AdminSession,
+  targetHotelId: string,
+  apiBaseUrl: string = LIVE_API_BASE_URL
+): Promise<{ ok: boolean; session?: AdminSession; error?: string }> {
+  try {
+    const res = await fetch(`${apiBaseUrl}/api/hotels/switch-property`, {
+      method: 'POST',
+      headers: buildAuthHeaders(session),
+      body: JSON.stringify({ hotelId: targetHotelId }),
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok || !json?.success || !json?.token) {
+      return { ok: false, error: json?.error || `Could not switch property (${res.status})` };
+    }
+    const nextSession: AdminSession = {
+      ...session,
+      token: json.token,
+      hotelId: json.hotelId || targetHotelId,
+      hotel: json.hotel || session.hotel,
+    };
+    await saveAdminSession(nextSession);
+    return { ok: true, session: nextSession };
+  } catch (err: any) {
+    return { ok: false, error: err?.message || 'Network error switching property' };
+  }
+}
+
+export async function requestNewPropertyApi(
+  session: AdminSession,
+  payload: {
+    name: string;
+    phone: string;
+    address: string;
+    ownerName?: string;
+    gstNumber?: string;
+    email?: string;
+  },
+  apiBaseUrl: string = LIVE_API_BASE_URL
+): Promise<{ ok: boolean; property?: ManagedPropertySummary; error?: string }> {
+  try {
+    const res = await fetch(`${apiBaseUrl}/api/hotels/property-request`, {
+      method: 'POST',
+      headers: buildAuthHeaders(session),
+      body: JSON.stringify(payload),
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok || !json?.success) {
+      return { ok: false, error: json?.error || `Request failed (${res.status})` };
+    }
+    return { ok: true, property: json.property };
+  } catch (err: any) {
+    return { ok: false, error: err?.message || 'Network error requesting property' };
+  }
+}
+
+export async function recordPaymentV2Api(
+  session: AdminSession,
+  payload: {
+    bookingId?: string;
+    checkinId?: string;
+    invoiceId?: string;
+    amount?: number;
+    method?: string;
+    reference?: string;
+    notes?: string;
+    isAdvance?: boolean;
+    entries?: Array<{
+      id?: string;
+      amount: number;
+      method: string;
+      date?: string;
+      reference?: string;
+      notes?: string;
+      paymentType?: string;
+    }>;
+  },
+  apiBaseUrl: string = LIVE_API_BASE_URL
+): Promise<{ ok: boolean; data?: any; error?: string }> {
+  try {
+    const idem = `mob-pay-${session.hotelId}-${payload.bookingId || payload.invoiceId || 'stay'}-${Date.now()}`;
+    const res = await fetch(`${apiBaseUrl}/api/payments/record`, {
+      method: 'POST',
+      headers: {
+        ...buildAuthHeaders(session),
+        'x-idempotency-key': idem,
+      },
+      body: JSON.stringify({
+        hotelId: session.hotelId,
+        idempotencyKey: idem,
+        ...payload,
+      }),
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok || json?.success === false) {
+      return { ok: false, error: json?.error || `Payment failed (${res.status})` };
+    }
+    return { ok: true, data: json };
+  } catch (err: any) {
+    return { ok: false, error: err?.message || 'Network error recording payment' };
+  }
+}
+
+export async function authoritativeCheckInV2Api(
+  session: AdminSession,
+  payload: Record<string, any>,
+  apiBaseUrl: string = LIVE_API_BASE_URL
+): Promise<{ ok: boolean; data?: any; error?: string }> {
+  try {
+    const idem = `mob-ci-${session.hotelId}-${payload.id || payload.bookingId || Date.now()}`;
+    const res = await fetch(`${apiBaseUrl}/api/billing/stays/checkin`, {
+      method: 'POST',
+      headers: {
+        ...buildAuthHeaders(session),
+        'x-idempotency-key': idem,
+      },
+      body: JSON.stringify({
+        hotelId: session.hotelId,
+        idempotencyKey: idem,
+        ...payload,
+      }),
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok || json?.success === false) {
+      return { ok: false, error: json?.error || `Check-in failed (${res.status})` };
+    }
+    return { ok: true, data: json };
+  } catch (err: any) {
+    return { ok: false, error: err?.message || 'Network error during check-in' };
+  }
+}
+
+export async function authoritativeCheckoutFinalizeV2Api(
+  session: AdminSession,
+  payload: Record<string, any>,
+  apiBaseUrl: string = LIVE_API_BASE_URL
+): Promise<{ ok: boolean; data?: any; invoice?: Invoice; error?: string }> {
+  try {
+    const idem = `mob-co-${session.hotelId}-${payload.bookingId || payload.checkinId}-${Date.now()}`;
+    const res = await fetch(`${apiBaseUrl}/api/billing/checkout/finalize`, {
+      method: 'POST',
+      headers: {
+        ...buildAuthHeaders(session),
+        'x-idempotency-key': idem,
+      },
+      body: JSON.stringify({
+        hotelId: session.hotelId,
+        idempotencyKey: idem,
+        ...payload,
+      }),
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok || json?.success === false) {
+      return { ok: false, error: json?.error || `Checkout failed (${res.status})` };
+    }
+    return {
+      ok: true,
+      data: json,
+      invoice: json.invoice || json.primaryInvoice || (Array.isArray(json.invoices) ? json.invoices[0] : undefined),
+    };
+  } catch (err: any) {
+    return { ok: false, error: err?.message || 'Network error finalizing checkout' };
+  }
+}
+
+export async function authoritativeUndoCheckoutV2Api(
+  session: AdminSession,
+  payload: { stayId?: string; bookingId?: string; checkinId?: string; invoiceId?: string; reason?: string },
+  apiBaseUrl: string = LIVE_API_BASE_URL
+): Promise<{ ok: boolean; data?: any; error?: string }> {
+  try {
+    const res = await fetch(`${apiBaseUrl}/api/billing/checkout/undo`, {
+      method: 'POST',
+      headers: buildAuthHeaders(session),
+      body: JSON.stringify({
+        hotelId: session.hotelId,
+        ...payload,
+      }),
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok || json?.success === false) {
+      return { ok: false, error: json?.error || `Undo checkout failed (${res.status})` };
+    }
+    return { ok: true, data: json };
+  } catch (err: any) {
+    return { ok: false, error: err?.message || 'Network error undoing checkout' };
+  }
+}
+
+export async function authoritativePosOrderV2Api(
+  session: AdminSession,
+  order: Record<string, any>,
+  apiBaseUrl: string = LIVE_API_BASE_URL
+): Promise<{ ok: boolean; data?: any; error?: string }> {
+  try {
+    const idem = `mob-pos-${session.hotelId}-${order.id || Date.now()}`;
+    const res = await fetch(`${apiBaseUrl}/api/pos/orders`, {
+      method: 'POST',
+      headers: {
+        ...buildAuthHeaders(session),
+        'x-idempotency-key': idem,
+      },
+      body: JSON.stringify({
+        hotelId: session.hotelId,
+        idempotencyKey: idem,
+        order,
+      }),
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok || json?.success === false) {
+      return { ok: false, error: json?.error || `POS order failed (${res.status})` };
+    }
+    return { ok: true, data: json };
+  } catch (err: any) {
+    return { ok: false, error: err?.message || 'Network error saving POS order' };
+  }
+}
+
+export async function createExpenseV2Api(
+  session: AdminSession,
+  payload: {
+    category: string;
+    description: string;
+    amount: number;
+    vendorName?: string;
+    paymentMethod?: string;
+    date?: string;
+    taxRate?: number;
+    notes?: string;
+  },
+  apiBaseUrl: string = LIVE_API_BASE_URL
+): Promise<{ ok: boolean; data?: any; error?: string }> {
+  try {
+    const idem = `mob-exp-${session.hotelId}-${Date.now()}`;
+    const res = await fetch(`${apiBaseUrl}/api/finance/expenses`, {
+      method: 'POST',
+      headers: {
+        ...buildAuthHeaders(session),
+        'x-idempotency-key': idem,
+      },
+      body: JSON.stringify({
+        hotelId: session.hotelId,
+        idempotencyKey: idem,
+        paymentStatus: 'Paid',
+        approvalStatus: 'Approved',
+        ...payload,
+      }),
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok || json?.success === false) {
+      return { ok: false, error: json?.error || `Expense save failed (${res.status})` };
+    }
+    return { ok: true, data: json };
+  } catch (err: any) {
+    return { ok: false, error: err?.message || 'Network error saving expense' };
+  }
+}
+
+export async function markNotificationsReadV2Api(
+  session: AdminSession,
+  apiBaseUrl: string = LIVE_API_BASE_URL
+): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const res = await fetch(`${apiBaseUrl}/api/notifications/read-all`, {
+      method: 'POST',
+      headers: buildAuthHeaders(session),
+      body: JSON.stringify({ hotelId: session.hotelId }),
+    });
+    return { ok: res.ok };
+  } catch (err: any) {
+    return { ok: false, error: err?.message };
+  }
+}
+
+export async function authoritativeReviseCheckoutV2Api(
+  session: AdminSession,
+  payload: Record<string, any>,
+  apiBaseUrl: string = LIVE_API_BASE_URL
+): Promise<{ ok: boolean; data?: any; error?: string }> {
+  try {
+    const idem = `mob-co-rev-${session.hotelId}-${Date.now()}`;
+    const res = await fetch(`${apiBaseUrl}/api/billing/checkout/revise`, {
+      method: 'POST',
+      headers: {
+        ...buildAuthHeaders(session),
+        'x-idempotency-key': idem,
+      },
+      body: JSON.stringify({
+        hotelId: session.hotelId,
+        idempotencyKey: idem,
+        ...payload,
+      }),
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok || json?.success === false) {
+      return { ok: false, error: json?.error || `Revise checkout failed (${res.status})` };
+    }
+    return { ok: true, data: json };
+  } catch (err: any) {
+    return { ok: false, error: err?.message || 'Network error revising checkout' };
+  }
+}
+
+export async function sendDailySalesReportNowApi(
+  session: AdminSession,
+  date?: string,
+  apiBaseUrl: string = LIVE_API_BASE_URL
+): Promise<{ ok: boolean; message?: string; error?: string }> {
+  try {
+    const res = await fetch(`${apiBaseUrl}/api/reports/daily-sales-email/send-now`, {
+      method: 'POST',
+      headers: buildAuthHeaders(session),
+      body: JSON.stringify({ hotelId: session.hotelId, date }),
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok || json?.success === false) {
+      return { ok: false, error: json?.error || `Failed (${res.status})` };
+    }
+    return { ok: true, message: json?.message || 'Daily sales report emailed.' };
   } catch (err: any) {
     return { ok: false, error: err?.message || 'Network error' };
   }

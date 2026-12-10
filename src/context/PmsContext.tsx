@@ -32,12 +32,24 @@ import {
 } from '../types/pms';
 import {
   allocateLiveGrcApi,
+  authoritativeCheckInV2Api,
+  authoritativeCheckoutFinalizeV2Api,
+  authoritativePosOrderV2Api,
+  authoritativeReviseCheckoutV2Api,
+  authoritativeUndoCheckoutV2Api,
+  createExpenseV2Api,
+  DailyCollectionReportData,
+  fetchDailyCollectionApi,
+  fetchFinanceHubSummaryApi,
   fetchLiveHotelStateApi,
+  FinanceHubSummaryData,
   generateLiveInvoiceApi,
   getStoredAdminSession,
   isValidEmail,
   LIVE_API_BASE_URL,
   logoutHotelAdminApi,
+  markNotificationsReadV2Api,
+  recordPaymentV2Api,
   sendBookingEmailApi,
   sendCheckInWelcomeEmailApi,
   sendCheckoutThankYouEmailApi,
@@ -70,6 +82,10 @@ interface PmsContextValue {
   syncError: string | null;
   hotelProfile: HotelProfile | null;
   state: PmsStateSnapshot;
+  hubSummary: FinanceHubSummaryData | null;
+  dailyCollection: DailyCollectionReportData | null;
+  financeLoading: boolean;
+  loadFinanceWindow: (params: { date?: string; fromDate?: string; toDate?: string }) => Promise<void>;
   setAuthenticatedSession: (sess: AdminSession) => void;
   logout: () => Promise<void>;
   refreshLiveState: () => Promise<void>;
@@ -84,14 +100,18 @@ interface PmsContextValue {
     roomNumber: string;
     roomNumbers?: string[];
     checkInDate: string;
+    arrivalTime?: string;
     checkOutDate: string;
+    departureTime?: string;
     adults: number;
     ratePerNight: number;
     discount: number;
     withGst: boolean;
+    gstMode?: 'non_gst' | 'gst_extra' | 'including_gst';
     gstRate?: number;
     advanceAmount: number;
     paymentMethod: string;
+    payments?: Array<{ amount: number; method: string; reference?: string }>;
     bookingSource: string;
     bookingType?: string;
     bookingCategory?: 'individual' | 'group' | 'corporate' | 'event';
@@ -103,7 +123,7 @@ interface PmsContextValue {
     travelAgentName?: string;
     agentCommission?: number;
     bookedServices?: BookedServiceSelection[];
-  }) => Promise<{ ok: boolean; error?: string }>;
+  }) => Promise<{ ok: boolean; bookingId?: string; error?: string }>;
   performCheckIn: (input: {
     linkedBookingId?: string;
     guestName: string;
@@ -133,9 +153,11 @@ interface PmsContextValue {
     ratePerNight: number;
     discount: number;
     withGst: boolean;
+    gstMode?: 'non_gst' | 'gst_extra' | 'including_gst';
     gstRate?: number;
     advanceAmount: number;
     paymentMethod: string;
+    payments?: Array<{ amount: number; method: string; reference?: string }>;
     bookingSource?: string;
     bookingType?: string;
     bookingCategory?: 'individual' | 'group' | 'corporate' | 'event';
@@ -155,13 +177,30 @@ interface PmsContextValue {
     bookingOrCheckInId: string;
     extraChargeDesc?: string;
     extraChargeAmt?: number;
+    damageDesc?: string;
+    damageChargeAmt?: number;
     lateCheckOutCharge?: number;
     discount: number;
     withGst: boolean;
+    gstMode?: 'non_gst' | 'gst_extra' | 'including_gst';
     gstRate?: number;
     collectedNow: number;
     paymentMethod: string;
-  }) => Promise<{ ok: boolean; invoice?: Invoice; error?: string }>;
+    payments?: Array<{ amount: number; method: string; reference?: string; note?: string }>;
+    splitRoomAndFood?: boolean;
+    splitRoomPayments?: Array<{ amount: number; method: string; reference?: string; note?: string }>;
+    splitFoodPayments?: Array<{ amount: number; method: string; reference?: string; note?: string }>;
+    foodGstEnabled?: boolean;
+    allowCreditCheckout?: boolean;
+  }) => Promise<{ ok: boolean; invoice?: Invoice; foodInvoice?: Invoice; error?: string }>;
+  reviseCheckout: (input: {
+    stayId: string;
+    discount: number;
+    extraChargeAmt?: number;
+    extraChargeDesc?: string;
+    payments: Array<{ amount: number; method: string; reference?: string }>;
+    reason?: string;
+  }) => Promise<{ ok: boolean; error?: string }>;
   generateSeparateOrNewInvoice: (input: {
     bookingId: string;
     withGst: boolean;
@@ -169,7 +208,7 @@ interface PmsContextValue {
     includeServices: boolean;
   }) => Promise<{ ok: boolean; invoice?: Invoice; error?: string }>;
   undoCheckout: (
-    invoiceId: string,
+    invoiceOrStayId: string,
     reason?: string
   ) => Promise<{ ok: boolean; creditNote?: Invoice; error?: string }>;
   updateRoomStatusOrRate: (roomId: string, status: RoomStatus, newRate?: number) => Promise<void>;
@@ -455,6 +494,37 @@ export const PmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
   const [syncError, setSyncError] = useState<string | null>(null);
   const [state, setState] = useState<PmsStateSnapshot>(EMPTY_STATE);
+  const [hubSummary, setHubSummary] = useState<FinanceHubSummaryData | null>(null);
+  const [dailyCollection, setDailyCollection] = useState<DailyCollectionReportData | null>(null);
+  const [financeLoading, setFinanceLoading] = useState(false);
+
+  const loadFinanceForSession = useCallback(
+    async (
+      activeSess: AdminSession,
+      params: { date?: string; fromDate?: string; toDate?: string } = {}
+    ) => {
+      setFinanceLoading(true);
+      const today = getTodayIst();
+      const targetDate = params.date || params.toDate || today;
+      const [hubRes, dcRes] = await Promise.all([
+        fetchFinanceHubSummaryApi(activeSess, {
+          date: params.fromDate && params.toDate ? params.toDate : targetDate,
+          fromDate: params.fromDate,
+          toDate: params.toDate,
+          includePreviousDay: true,
+        }),
+        fetchDailyCollectionApi(activeSess, {
+          date: params.fromDate && params.toDate ? undefined : targetDate,
+          fromDate: params.fromDate,
+          toDate: params.toDate,
+        }),
+      ]);
+      setFinanceLoading(false);
+      if (hubRes.ok && hubRes.data) setHubSummary(hubRes.data);
+      if (dcRes.ok && dcRes.data) setDailyCollection(dcRes.data);
+    },
+    []
+  );
 
   const loadStateForSession = useCallback(async (activeSess: AdminSession) => {
     setSyncing(true);
@@ -465,6 +535,8 @@ export const PmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       await logoutHotelAdminApi(activeSess, LIVE_API_BASE_URL);
       setSession(null);
       setState(EMPTY_STATE);
+      setHubSummary(null);
+      setDailyCollection(null);
       return;
     }
     if (res.ok && res.data) {
@@ -472,10 +544,19 @@ export const PmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setLastSyncedAt(
         new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })
       );
+      void loadFinanceForSession(activeSess, { date: getTodayIst() });
     } else if (res.error) {
       setSyncError(res.error);
     }
-  }, []);
+  }, [loadFinanceForSession]);
+
+  const loadFinanceWindow = useCallback(
+    async (params: { date?: string; fromDate?: string; toDate?: string }) => {
+      if (!session) return;
+      await loadFinanceForSession(session, params);
+    },
+    [session, loadFinanceForSession]
+  );
 
   useEffect(() => {
     (async () => {
@@ -519,7 +600,16 @@ export const PmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const createAdvanceBooking: PmsContextValue['createAdvanceBooking'] = async (input) => {
     if (!session) return { ok: false, error: 'Not authenticated' };
-    const settings = normalizeBillSettings(hotelProfile);
+    const baseSettings = normalizeBillSettings(hotelProfile);
+    const settings = {
+      ...baseSettings,
+      roomRateIncludesGst:
+        input.gstMode === 'including_gst'
+          ? true
+          : input.gstMode === 'gst_extra'
+          ? false
+          : baseSettings.roomRateIncludesGst,
+    };
     const selectedRooms =
       input.roomNumbers && input.roomNumbers.length > 0
         ? Array.from(new Set(input.roomNumbers.filter(Boolean)))
@@ -527,131 +617,189 @@ export const PmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const nights = calcNights(input.checkInDate, input.checkOutDate);
     const todayStr = getTodayIst();
     const totalRoomsCount = Math.max(1, selectedRooms.length);
-    const perRoomDiscount = r2((Math.max(0, Number(input.discount) || 0)) / totalRoomsCount);
-    const perRoomAdvance = r2((Math.max(0, Number(input.advanceAmount) || 0)) / totalRoomsCount);
+    const totalDiscount = r2(Math.max(0, Number(input.discount) || 0));
     const selectedServices = Array.isArray(input.bookedServices) ? input.bookedServices : [];
 
-    const createdBookings: Booking[] = selectedRooms.map((rmNo, idx) => {
+    const cleanPayments: Array<{
+      id: string;
+      amount: number;
+      method: string;
+      reference?: string;
+      date: string;
+    }> =
+      Array.isArray(input.payments) && input.payments.length > 0
+        ? input.payments
+            .filter((p) => Number(p.amount) > 0)
+            .map((p, idx) => ({
+              id: `ADV-${Date.now()}-${idx}`,
+              amount: r2(Number(p.amount)),
+              method: p.method || input.paymentMethod || 'UPI',
+              reference: p.reference,
+              date: todayStr,
+            }))
+        : Number(input.advanceAmount) > 0
+        ? [
+            {
+              id: `ADV-${Date.now()}`,
+              amount: r2(Number(input.advanceAmount)),
+              method: input.paymentMethod || 'UPI',
+              reference: undefined,
+              date: todayStr,
+            },
+          ]
+        : [];
+    const totalAdvance = r2(cleanPayments.reduce((s, p) => s + p.amount, 0));
+    const effectivePayMethod =
+      cleanPayments.length > 1
+        ? cleanPayments.map((p) => p.method).join(' + ')
+        : cleanPayments[0]?.method || input.paymentMethod || 'UPI';
+
+    const roomChargesList: BillCharge[] = selectedRooms.map((rmNo) => {
       const matchedRoom = state.rooms.find((r) => r.number === rmNo);
       const unitRate =
         totalRoomsCount > 1 && matchedRoom?.rate
           ? Number(matchedRoom.rate)
           : Number(input.ratePerNight) || Number(matchedRoom?.rate || 2000);
-      const roomGross = r2(unitRate * nights);
-      const roomServices = idx === 0 ? selectedServices : [];
-      const charges: BillCharge[] = [
-        {
-          id: `room-${rmNo}`,
-          kind: 'room',
-          description: 'Room Charges',
-          amount: roomGross,
-          rate: unitRate,
-          nights,
-          roomNumber: rmNo,
-        },
-        ...roomServices.map((srv, sIdx) => ({
-          id: `srv-${sIdx}`,
-          kind: 'service' as const,
-          description: srv.serviceName,
-          amount: Number(srv.amount) || 0,
-          roomNumber: rmNo,
-        })),
-      ];
-      const previewBill = calculateBill({
-        charges,
-        payments: perRoomAdvance > 0 ? [{ id: 'adv', amount: perRoomAdvance, method: input.paymentMethod || 'UPI' }] : [],
-        discount: perRoomDiscount,
-        gstEnabled: Boolean(input.withGst),
-        settings,
-      });
-      const effRate = previewBill.headlineGstRate;
-      const gstAmt = previewBill.totalTax;
-      const totalPayable = previewBill.grandTotal;
-      const due = previewBill.balance;
-      const bkgId = `BKG-${Date.now().toString().slice(-6)}${totalRoomsCount > 1 ? `-${idx + 1}` : ''}`;
-
       return {
-        id: bkgId,
-        bookedServices: roomServices,
-        otherServices: roomServices.map((srv, sIdx) => ({
-          id: `ALLOC-BKG-${bkgId}-${sIdx}`,
-          serviceType: 'Extra Service',
-          description: srv.serviceName,
-          amount: Number(srv.amount) || 0,
-          dateTime: todayStr,
-          roomNumber: rmNo,
-        })),
-        bookingNo: bkgId,
-        hotelId: session.hotelId,
-        guestName: input.guestName.trim(),
-        customerName: input.guestName.trim(),
-        mobile: input.mobile.trim(),
-        email: input.email.trim(),
-        aadhaarNumber: input.aadhaarNumber.trim(),
-        address: input.address.trim(),
-        companyName: input.companyName?.trim() || '',
-        gstNumber: input.withGst ? input.gstNumber?.trim() || '' : '',
-        checkInDate: input.checkInDate,
-        checkOutDate: input.checkOutDate,
+        id: `room-${rmNo}`,
+        kind: 'room',
+        description: `Room ${rmNo} Charges`,
+        amount: r2(unitRate * nights),
+        rate: unitRate,
         nights,
-        adults: Math.max(1, Number(input.adults) || 1),
-        children: 0,
         roomNumber: rmNo,
-        roomNumbers: [rmNo],
-        roomType: matchedRoom?.category || 'Deluxe',
-        bookingAmount: roomGross,
-        roomSubtotal: roomGross,
-        discountAmount: perRoomDiscount,
-        gstRate: effRate,
-        gstAmount: gstAmt,
-        isWithoutGst: !input.withGst,
-        gstInvoice: Boolean(input.withGst),
-        taxRate: effRate,
-        taxAmount: gstAmt,
-        totalPayable,
-        advanceAmount: perRoomAdvance,
-        amountPaid: perRoomAdvance,
-        dueAmount: due,
-        paymentMethod: input.paymentMethod || 'UPI',
-        paymentStatus:
-          due <= 0 && perRoomAdvance > 0
-            ? 'Fully Paid'
-            : perRoomAdvance > 0
-            ? 'Partially Paid'
-            : 'Unpaid',
-        bookingSource: input.bookingSource || 'Direct',
-        bookingType:
-          input.bookingType ||
-          (input.bookingCategory === 'group'
-            ? 'Group'
-            : input.bookingCategory === 'corporate'
-            ? 'Corporate'
-            : input.bookingCategory === 'event'
-            ? 'Event'
-            : 'Individual'),
-        bookingCategory: input.bookingCategory || 'individual',
-        groupName: input.groupName?.trim() || undefined,
-        eventVenueName: input.eventVenueName?.trim() || undefined,
-        isSameDayStay: Boolean(input.isSameDayStay),
-        stayHours: input.isSameDayStay ? input.stayHours : undefined,
-        travelAgentId: input.travelAgentId || undefined,
-        travelAgentName: input.travelAgentName || undefined,
-        agentCommission: input.agentCommission || undefined,
-        status: 'Confirmed',
-        isCheckedIn: false,
-        isCompleted: false,
-        bookingDate: todayStr,
-        notes: [
-          input.groupName?.trim() ? `Group/Event: ${input.groupName.trim()}` : '',
-          input.eventVenueName?.trim() ? `Venue: ${input.eventVenueName.trim()}` : '',
-          totalRoomsCount > 1 ? `Bulk Booking (${selectedRooms.join(', ')})` : '',
-        ]
-          .filter(Boolean)
-          .join(' • '),
       };
     });
+    const roomGrossTotal = r2(roomChargesList.reduce((s, c) => s + c.amount, 0));
+    const charges: BillCharge[] = [
+      ...roomChargesList,
+      ...selectedServices.map((srv, sIdx) => ({
+        id: `srv-${sIdx}`,
+        kind: 'service' as const,
+        description: srv.serviceName,
+        amount: Number(srv.amount) || 0,
+        roomNumber: selectedRooms[0],
+      })),
+    ];
 
-    const nextBookings = [...createdBookings, ...state.bookings];
+    const previewBill = calculateBill({
+      charges,
+      payments: cleanPayments.map((p) => ({
+        id: p.id,
+        amount: p.amount,
+        method: p.method,
+        date: p.date,
+      })),
+      discount: totalDiscount,
+      gstEnabled: Boolean(input.withGst),
+      settings,
+    });
+    const effRate = previewBill.headlineGstRate;
+    const gstAmt = previewBill.totalTax;
+    const totalPayable = previewBill.grandTotal;
+    const due = previewBill.balance;
+
+    const idPrefix =
+      input.bookingCategory === 'group'
+        ? 'GRP-BKG'
+        : input.bookingCategory === 'event'
+        ? 'EVT-BKG'
+        : input.bookingCategory === 'corporate'
+        ? 'CRP-BKG'
+        : 'BKG';
+    const bkgId = `${idPrefix}-${Date.now().toString().slice(-6)}`;
+    const primaryRoom = state.rooms.find((r) => r.number === selectedRooms[0]);
+
+    const createdBooking: Booking = {
+      id: bkgId,
+      bookedServices: selectedServices,
+      otherServices: selectedServices.map((srv, sIdx) => ({
+        id: `ALLOC-BKG-${bkgId}-${sIdx}`,
+        serviceType: 'Extra Service',
+        description: srv.serviceName,
+        amount: Number(srv.amount) || 0,
+        dateTime: todayStr,
+        roomNumber: selectedRooms[0],
+      })),
+      bookingNo: bkgId,
+      hotelId: session.hotelId,
+      guestName: input.guestName.trim(),
+      customerName: input.guestName.trim(),
+      mobile: input.mobile.trim(),
+      email: input.email.trim(),
+      aadhaarNumber: input.aadhaarNumber.trim(),
+      address: input.address.trim(),
+      companyName: input.companyName?.trim() || '',
+      gstNumber: input.withGst ? input.gstNumber?.trim() || '' : '',
+      checkInDate: input.checkInDate,
+      arrivalTime: input.arrivalTime || '',
+      checkOutDate: input.checkOutDate,
+      departureTime: input.departureTime || '',
+      nights,
+      adults: Math.max(1, Number(input.adults) || 1),
+      children: 0,
+      roomNumber: selectedRooms.join(', '),
+      roomNumbers: selectedRooms,
+      roomType: primaryRoom?.category || 'Deluxe',
+      bookingAmount: roomGrossTotal,
+      roomSubtotal: roomGrossTotal,
+      discountAmount: totalDiscount,
+      gstRate: effRate,
+      gstAmount: gstAmt,
+      isWithoutGst: !input.withGst,
+      gstInvoice: Boolean(input.withGst),
+      taxRate: effRate,
+      taxAmount: gstAmt,
+      totalPayable,
+      advanceAmount: totalAdvance,
+      amountPaid: totalAdvance,
+      dueAmount: due,
+      paymentMethod: effectivePayMethod,
+      payments: cleanPayments.map((p) => ({
+        id: p.id,
+        amount: p.amount,
+        paymentMethod: p.method,
+        date: p.date,
+        notes: p.reference ? `Ref: ${p.reference}` : 'Advance Payment',
+      })),
+      paymentStatus:
+        due <= 0 && totalAdvance > 0
+          ? 'Fully Paid'
+          : totalAdvance > 0
+          ? 'Partially Paid'
+          : 'Unpaid',
+      bookingSource: input.bookingSource || 'Direct',
+      bookingType:
+        input.bookingType ||
+        (input.bookingCategory === 'group'
+          ? 'Group'
+          : input.bookingCategory === 'corporate'
+          ? 'Corporate'
+          : input.bookingCategory === 'event'
+          ? 'Event'
+          : 'Individual'),
+      bookingCategory: input.bookingCategory || 'individual',
+      groupName: input.groupName?.trim() || undefined,
+      eventVenueName: input.eventVenueName?.trim() || undefined,
+      isSameDayStay: Boolean(input.isSameDayStay),
+      stayHours: input.isSameDayStay ? input.stayHours : undefined,
+      travelAgentId: input.travelAgentId || undefined,
+      travelAgentName: input.travelAgentName || undefined,
+      agentCommission: input.agentCommission || undefined,
+      status: 'Confirmed',
+      isCheckedIn: false,
+      isCompleted: false,
+      bookingDate: todayStr,
+      notes: [
+        input.groupName?.trim() ? `Group/Event: ${input.groupName.trim()}` : '',
+        input.eventVenueName?.trim() ? `Venue: ${input.eventVenueName.trim()}` : '',
+        totalRoomsCount > 1 ? `Multi-Room (${selectedRooms.join(', ')})` : '',
+      ]
+        .filter(Boolean)
+        .join(' • '),
+    };
+
+    const nextBookings = [createdBooking, ...state.bookings];
     const nextRooms = state.rooms.map((rm) =>
       selectedRooms.includes(rm.number) && rm.status === 'Available' && input.checkInDate === todayStr
         ? { ...rm, status: 'Reserved' as RoomStatus }
@@ -666,39 +814,99 @@ export const PmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
     setSyncing(false);
 
-    // Auto-dispatch #7 Booking Confirmation Email from Mobile App
-    const firstCreated = createdBookings[0];
-    const guestEmail = String(input.email || firstCreated?.email || '').trim();
-    if (res.ok && isValidEmail(guestEmail) && firstCreated) {
+    const guestEmail = String(input.email || createdBooking.email || '').trim();
+    if (res.ok && isValidEmail(guestEmail)) {
       void sendBookingEmailApi(session, {
         hotelName: hotelProfile?.name || 'DirectStay Hotel',
         eventType: 'booking_confirmation',
-        bookingId: firstCreated.id,
-        guestName: firstCreated.guestName,
+        bookingId: createdBooking.id,
+        guestName: createdBooking.guestName,
         recipientEmail: guestEmail,
-        mobile: firstCreated.mobile,
+        mobile: createdBooking.mobile,
         roomNumber: selectedRooms.join(', '),
-        roomType: firstCreated.roomType,
-        checkInDate: firstCreated.checkInDate,
-        checkOutDate: firstCreated.checkOutDate,
+        roomType: createdBooking.roomType,
+        checkInDate: createdBooking.checkInDate,
+        checkOutDate: createdBooking.checkOutDate,
         nights,
-        totalAmount: createdBookings.reduce((s, b) => s + Number(b.totalPayable || b.bookingAmount || 0), 0),
-        advanceAmount: Number(input.advanceAmount || 0),
-        pendingAmount: createdBookings.reduce((s, b) => s + Number(b.dueAmount || 0), 0),
+        totalAmount: totalPayable,
+        advanceAmount: totalAdvance,
+        pendingAmount: due,
         status: 'Confirmed',
       });
     }
-    return res.ok ? { ok: true } : { ok: false, error: res.error };
+    return res.ok ? { ok: true, bookingId: createdBooking.id } : { ok: false, error: res.error };
   };
 
   const performCheckIn: PmsContextValue['performCheckIn'] = async (input) => {
     if (!session) return { ok: false, error: 'Not authenticated' };
-    const settings = normalizeBillSettings(hotelProfile);
+    const baseSettings = normalizeBillSettings(hotelProfile);
+    const settings = {
+      ...baseSettings,
+      roomRateIncludesGst:
+        input.gstMode === 'including_gst'
+          ? true
+          : input.gstMode === 'gst_extra'
+          ? false
+          : baseSettings.roomRateIncludesGst,
+    };
     const nights = calcNights(input.checkInDate, input.checkOutDate);
-    const roomGross = r2(input.ratePerNight * nights);
+    const occupiedTargetRooms =
+      input.roomNumbers && input.roomNumbers.length > 0
+        ? Array.from(new Set(input.roomNumbers.filter(Boolean)))
+        : [input.roomNumber];
+    const roomChargesList: BillCharge[] = occupiedTargetRooms.map((rmNo) => {
+      const rm = state.rooms.find((r) => r.number === rmNo);
+      const unitRate =
+        occupiedTargetRooms.length > 1 && rm?.rate
+          ? Number(rm.rate)
+          : Number(input.ratePerNight) || Number(rm?.rate || 2000);
+      return {
+        id: `room-${rmNo}`,
+        kind: 'room',
+        description: `Room ${rmNo} Charges`,
+        amount: r2(unitRate * nights),
+        rate: unitRate,
+        nights,
+        roomNumber: rmNo,
+      };
+    });
+    const roomGross = r2(roomChargesList.reduce((s, c) => s + c.amount, 0));
     const selectedServices = Array.isArray(input.bookedServices) ? input.bookedServices : [];
     const disc = Math.max(0, Number(input.discount) || 0);
-    const adv = Math.max(0, Number(input.advanceAmount) || 0);
+    const todayStr = getTodayIst();
+    const cleanPayments: Array<{
+      id: string;
+      amount: number;
+      method: string;
+      reference?: string;
+      date: string;
+    }> =
+      Array.isArray(input.payments) && input.payments.length > 0
+        ? input.payments
+            .filter((p) => Number(p.amount) > 0)
+            .map((p, idx) => ({
+              id: `CI-PAY-${Date.now()}-${idx}`,
+              amount: r2(Number(p.amount)),
+              method: p.method || input.paymentMethod || 'Cash',
+              reference: p.reference,
+              date: todayStr,
+            }))
+        : Number(input.advanceAmount) > 0
+        ? [
+            {
+              id: `CI-PAY-${Date.now()}`,
+              amount: r2(Number(input.advanceAmount)),
+              method: input.paymentMethod || 'Cash',
+              reference: undefined,
+              date: todayStr,
+            },
+          ]
+        : [];
+    const adv = r2(cleanPayments.reduce((s, p) => s + p.amount, 0));
+    const effectivePayMethod =
+      cleanPayments.length > 1
+        ? cleanPayments.map((p) => p.method).join(' + ')
+        : cleanPayments[0]?.method || input.paymentMethod || 'Cash';
     const existingInv = input.linkedBookingId
       ? state.invoices.find((inv) => inv.bookingId === input.linkedBookingId && !inv.isSeparateInvoice)
       : undefined;
@@ -706,8 +914,14 @@ export const PmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ? state.bookings.find((b) => b.id === input.linkedBookingId)
       : undefined;
 
-    const matchedRoom = state.rooms.find((r) => r.number === input.roomNumber);
-    const checkInId = input.linkedBookingId || `CHK-${Date.now().toString().slice(-6)}`;
+    const matchedRoom = state.rooms.find((r) => r.number === occupiedTargetRooms[0]);
+    const idPrefix =
+      input.bookingCategory === 'group'
+        ? 'GRP-CHK'
+        : input.bookingCategory === 'event'
+        ? 'EVT-CHK'
+        : 'CHK';
+    const checkInId = input.linkedBookingId || `${idPrefix}-${Date.now().toString().slice(-6)}`;
     let grcNumber = String(linkedBkg?.grcNumber || '').trim();
     if (!grcNumber) {
       const alloc = await allocateLiveGrcApi(session, {
@@ -720,8 +934,6 @@ export const PmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     }
 
-    // Note: earlyCheckInCharge is stored on newCheckin.earlyCheckInCharge (collected directly by folioCollector),
-    // so we do NOT duplicate it into extraList.
     const extraList = [];
     if (Number(input.lateCheckOutCharge) > 0) {
       extraList.push({
@@ -754,15 +966,7 @@ export const PmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
 
     const previewCharges: BillCharge[] = [
-      {
-        id: `room-${input.roomNumber}`,
-        kind: 'room',
-        description: 'Room Charges',
-        amount: roomGross,
-        rate: input.ratePerNight,
-        nights,
-        roomNumber: input.roomNumber,
-      },
+      ...roomChargesList,
       ...(Number(input.earlyCheckInCharge) > 0
         ? [
             {
@@ -770,7 +974,7 @@ export const PmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               kind: 'early_checkin' as const,
               description: 'Early Check-In Charges',
               amount: Number(input.earlyCheckInCharge),
-              roomNumber: input.roomNumber,
+              roomNumber: occupiedTargetRooms[0],
             },
           ]
         : []),
@@ -781,7 +985,7 @@ export const PmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               kind: 'late_checkout' as const,
               description: 'Late Check-Out Charges',
               amount: Number(input.lateCheckOutCharge),
-              roomNumber: input.roomNumber,
+              roomNumber: occupiedTargetRooms[0],
             },
           ]
         : []),
@@ -792,7 +996,7 @@ export const PmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               kind: 'extra_bed' as const,
               description: 'Extra Bed Charges',
               amount: Number(input.extraBedCharge),
-              roomNumber: input.roomNumber,
+              roomNumber: occupiedTargetRooms[0],
             },
           ]
         : []),
@@ -801,13 +1005,18 @@ export const PmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         kind: 'service' as const,
         description: srv.serviceName,
         amount: Number(srv.amount) || 0,
-        roomNumber: input.roomNumber,
+        roomNumber: occupiedTargetRooms[0],
       })),
     ];
 
     const previewBill = calculateBill({
       charges: previewCharges,
-      payments: adv > 0 ? [{ id: 'adv', amount: adv, method: input.paymentMethod || 'Cash' }] : [],
+      payments: cleanPayments.map((p) => ({
+        id: p.id,
+        amount: p.amount,
+        method: p.method,
+        date: p.date,
+      })),
       discount: disc,
       gstEnabled: Boolean(input.withGst),
       settings,
@@ -816,6 +1025,14 @@ export const PmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const gstAmt = previewBill.totalTax;
     const totalPayable = previewBill.grandTotal;
     const due = previewBill.balance;
+
+    const mappedPayments = cleanPayments.map((p) => ({
+      id: p.id,
+      amount: p.amount,
+      paymentMethod: p.method,
+      date: p.date,
+      notes: p.reference ? `Ref: ${p.reference}` : 'Check-In Payment',
+    }));
 
     const newCheckin: GuestCheckIn = {
       id: checkInId,
@@ -856,14 +1073,11 @@ export const PmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       travelAgentName: input.travelAgentName || undefined,
       agentCommission: input.agentCommission || undefined,
       isGroupCheckIn: Boolean(
-        (input.roomNumbers && input.roomNumbers.length > 1) || input.bookingCategory === 'group'
+        occupiedTargetRooms.length > 1 || input.bookingCategory === 'group'
       ),
-      roomNumber:
-        input.roomNumbers && input.roomNumbers.length > 1
-          ? input.roomNumbers.join(', ')
-          : input.roomNumber,
+      roomNumber: occupiedTargetRooms.join(', '),
       roomType: matchedRoom?.category || 'Deluxe',
-      roomRate: input.ratePerNight,
+      roomRate: occupiedTargetRooms.length > 1 ? r2(roomGross / Math.max(1, nights)) : input.ratePerNight,
       nights,
       checkInDate: input.checkInDate,
       arrivalTime: input.arrivalTime || '',
@@ -877,7 +1091,8 @@ export const PmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       discount: disc,
       discountAmount: disc,
       advanceAmount: adv,
-      paymentMethod: input.paymentMethod || 'Cash',
+      paymentMethod: effectivePayMethod,
+      payments: mappedPayments,
       gstRate: effRate,
       gstAmount: gstAmt,
       isWithoutGst: !input.withGst,
@@ -899,7 +1114,8 @@ export const PmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               grcNumber: b.grcNumber || grcNumber,
               status: 'Checked In',
               isCheckedIn: true,
-              roomNumber: input.roomNumber,
+              roomNumber: occupiedTargetRooms.join(', '),
+              roomNumbers: occupiedTargetRooms,
               otherServices: [],
               ...(existingInv
                 ? {}
@@ -915,6 +1131,8 @@ export const PmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                     advanceAmount: adv,
                     amountPaid: adv,
                     dueAmount: due,
+                    paymentMethod: effectivePayMethod,
+                    payments: mappedPayments,
                   }),
             }
           : b
@@ -943,14 +1161,8 @@ export const PmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         nights,
         adults: Math.max(1, Number(input.adults) || 1),
         children: Math.max(0, Number(input.children) || 0),
-        roomNumber:
-          input.roomNumbers && input.roomNumbers.length > 1
-            ? input.roomNumbers.join(', ')
-            : input.roomNumber,
-        roomNumbers:
-          input.roomNumbers && input.roomNumbers.length > 0
-            ? input.roomNumbers
-            : [input.roomNumber],
+        roomNumber: occupiedTargetRooms.join(', '),
+        roomNumbers: occupiedTargetRooms,
         roomType: matchedRoom?.category || 'Deluxe',
         bookingAmount: roomGross,
         roomSubtotal: roomGross,
@@ -965,7 +1177,8 @@ export const PmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         advanceAmount: adv,
         amountPaid: adv,
         dueAmount: due,
-        paymentMethod: input.paymentMethod || 'Cash',
+        paymentMethod: effectivePayMethod,
+        payments: mappedPayments,
         paymentStatus: due <= 0 && adv > 0 ? 'Fully Paid' : adv > 0 ? 'Partially Paid' : 'Unpaid',
         bookingSource: input.bookingSource || 'Walk-in',
         bookingType:
@@ -994,8 +1207,6 @@ export const PmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
 
     const nextCheckins = [newCheckin, ...state.checkins.filter((c) => c.id !== checkInId)];
-    const occupiedTargetRooms =
-      input.roomNumbers && input.roomNumbers.length > 0 ? input.roomNumbers : [input.roomNumber];
     const nextRooms = state.rooms.map((rm) =>
       occupiedTargetRooms.includes(rm.number) ? { ...rm, status: 'Occupied' as RoomStatus } : rm
     );
@@ -1008,14 +1219,50 @@ export const PmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }));
 
     setSyncing(true);
-    const res = await syncLiveHotelDataApi(session, {
-      bookings: nextBookings,
-      checkins: nextCheckins,
-      rooms: nextRooms,
+    const v2Res = await authoritativeCheckInV2Api(session, {
+      bookingId: input.linkedBookingId || checkInId,
+      checkin: {
+        ...newCheckin,
+        bookedRooms: occupiedTargetRooms.map((rmNo) => {
+          const rm = state.rooms.find((r) => r.number === rmNo);
+          const unitRate =
+            occupiedTargetRooms.length > 1 && rm?.rate
+              ? Number(rm.rate)
+              : Number(input.ratePerNight) || Number(rm?.rate || 2000);
+          return {
+            roomNumber: rmNo,
+            roomType: rm?.category || 'Deluxe',
+            rate: unitRate,
+            ratePerNight: unitRate,
+          };
+        }),
+      },
+      roomNumber: occupiedTargetRooms.join(', '),
+      roomNumbers: occupiedTargetRooms,
+      checkInDate: input.checkInDate,
+      checkOutDate: input.checkOutDate,
+      ratePerNight: occupiedTargetRooms.length > 1 ? r2(roomGross / Math.max(1, nights)) : input.ratePerNight,
+      discount: disc,
+      advanceAmount: adv,
+      paymentMethod: effectivePayMethod,
+      payments: cleanPayments,
+      gstMode: input.gstMode || (!input.withGst ? 'non_gst' : undefined),
     });
+    let res: { ok: boolean; error?: string } = v2Res;
+    if (v2Res.ok) {
+      await loadStateForSession(session);
+    } else {
+      const isNetworkErr = String(v2Res.error || '').toLowerCase().includes('network');
+      if (isNetworkErr) {
+        res = await syncLiveHotelDataApi(session, {
+          bookings: nextBookings,
+          checkins: nextCheckins,
+          rooms: nextRooms,
+        });
+      }
+    }
     setSyncing(false);
 
-    // Auto-dispatch #8 Guest Check-In Welcome & WiFi Email from Mobile App
     const ciEmail = String(input.email || linkedBkg?.email || '').trim();
     if (res.ok && isValidEmail(ciEmail)) {
       void sendCheckInWelcomeEmailApi(session, {
@@ -1024,7 +1271,7 @@ export const PmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         hotelPhone: hotelProfile?.phoneNumber || hotelProfile?.phone || '',
         hotelAddress: hotelProfile?.address || '',
         guestName: input.guestName.trim(),
-        roomNumber: input.roomNumber,
+        roomNumber: occupiedTargetRooms.join(', '),
         roomType: matchedRoom?.category || 'Deluxe',
         checkInDate: input.checkInDate,
         checkOutDate: input.checkOutDate,
@@ -1086,16 +1333,44 @@ export const PmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       });
     }
 
-    const additionalPayments: BillPayment[] = [];
-    if (Number(input.collectedNow) > 0) {
-      additionalPayments.push({
-        id: `PAY-CO-${Date.now()}`,
-        amount: Number(input.collectedNow),
-        method: input.paymentMethod || 'UPI',
+    if (Number(input.damageChargeAmt) > 0) {
+      additionalCharges.push({
+        id: `EXT-DMG-CO-${Date.now()}`,
+        kind: 'fine',
+        description: input.damageDesc?.trim() || 'Room Damage / Fine Charge',
+        amount: Number(input.damageChargeAmt),
         date: todayStr,
-        note: 'Checkout Settlement',
+        roomNumber,
       });
     }
+
+    const additionalPayments: BillPayment[] =
+      Array.isArray(input.payments) && input.payments.length > 0
+        ? input.payments
+            .filter((p) => Number(p.amount) > 0)
+            .map((p, idx) => ({
+              id: `PAY-CO-${Date.now()}-${idx}`,
+              amount: r2(Number(p.amount)),
+              method: p.method || input.paymentMethod || 'UPI',
+              reference: p.reference,
+              date: todayStr,
+              note: p.note || 'Checkout Settlement',
+            }))
+        : Number(input.collectedNow) > 0
+        ? [
+            {
+              id: `PAY-CO-${Date.now()}`,
+              amount: r2(Number(input.collectedNow)),
+              method: input.paymentMethod || 'UPI',
+              date: todayStr,
+              note: 'Checkout Settlement',
+            },
+          ]
+        : [];
+    const effectivePayMethodLabel =
+      additionalPayments.length > 1
+        ? additionalPayments.map((p) => p.method).join(' + ')
+        : additionalPayments[0]?.method || input.paymentMethod || 'UPI';
 
     const { folio, bill } = buildStayBill({
       booking: bkg,
@@ -1318,14 +1593,63 @@ export const PmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }));
 
     setSyncing(true);
-    const res = await syncLiveHotelDataApi(session, {
-      bookings: nextBookings,
-      checkins: nextCheckins,
-      rooms: nextRooms,
-      cleaningLogs: nextCleaningLogs,
-      notifications: nextNotifications,
-      invoices: nextInvoices,
+    const v2Checkout = await authoritativeCheckoutFinalizeV2Api(session, {
+      bookingId: targetId,
+      checkinId: chk?.id || targetId,
+      checkOutDate: todayStr,
+      discountOverride: bill.discount,
+      discount: bill.discount,
+      lateCheckOutCharge: Number(input.lateCheckOutCharge || 0),
+      extraChargeDesc: input.extraChargeDesc,
+      extraChargeAmt: Number(input.extraChargeAmt || 0),
+      additionalCharges,
+      // Split Room & Food: settlements go ONLY via splitRoomPayments/splitFoodPayments (exact web parity);
+      // sending them again in additionalPayments double-counts receipts on the stay folio.
+      additionalPayments: input.splitRoomAndFood ? [] : additionalPayments,
+      withGst: bill.isGstInvoice,
+      gstMode:
+        input.gstMode ||
+        (!bill.isGstInvoice ? 'non_gst' : settings.roomRateIncludesGst ? 'including_gst' : 'gst_extra'),
+      overrideGstRate: bill.isGstInvoice ? input.gstRate ?? settings.roomGstRate : 0,
+      overrideFoodGstRate: settings.foodGstRate,
+      paymentMethod: effectivePayMethodLabel,
+      splitRoomAndFood: Boolean(input.splitRoomAndFood),
+      splitRoomPayments: input.splitRoomAndFood
+        ? (input.splitRoomPayments || []).map((p, idx) => ({
+            id: `MOB-CO-${Date.now()}-room-${idx + 1}`,
+            amount: r2(Number(p.amount) || 0),
+            method: p.method,
+            date: todayStr,
+            reference: p.reference,
+            note: p.note || 'Room Bill Settlement',
+          }))
+        : undefined,
+      splitFoodPayments: input.splitRoomAndFood
+        ? (input.splitFoodPayments || []).map((p, idx) => ({
+            id: `MOB-CO-${Date.now()}-food-${idx + 1}`,
+            amount: r2(Number(p.amount) || 0),
+            method: p.method,
+            date: todayStr,
+            reference: p.reference,
+            note: p.note || 'Food Bill Settlement',
+          }))
+        : undefined,
+      foodGstEnabled: input.foodGstEnabled,
+      allowCreditCheckout: Boolean(input.allowCreditCheckout),
     });
+    let res: { ok: boolean; error?: string } = v2Checkout;
+    if (v2Checkout.ok) {
+      await loadStateForSession(session);
+    } else {
+      res = await syncLiveHotelDataApi(session, {
+        bookings: nextBookings,
+        checkins: nextCheckins,
+        rooms: nextRooms,
+        cleaningLogs: nextCleaningLogs,
+        notifications: nextNotifications,
+        invoices: nextInvoices,
+      });
+    }
     setSyncing(false);
 
     // Auto-dispatch #6 Guest Tax Invoice & #9 Checkout Thank You Emails from Mobile App
@@ -1379,7 +1703,13 @@ export const PmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         recipientEmail: coEmail,
       });
     }
-    return res.ok ? { ok: true, invoice: builtInvoice } : { ok: false, error: res.error };
+    return res.ok
+      ? {
+          ok: true,
+          invoice: v2Checkout.data?.invoice || builtInvoice,
+          foodInvoice: v2Checkout.data?.foodInvoice,
+        }
+      : { ok: false, error: res.error };
   };
 
   const generateSeparateOrNewInvoice: PmsContextValue['generateSeparateOrNewInvoice'] = async (
@@ -1766,6 +2096,11 @@ export const PmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     const nextOrders = [newOrder, ...state.posOrders];
     setState((prev) => ({ ...prev, posOrders: nextOrders }));
+    const v2Pos = await authoritativePosOrderV2Api(session, newOrder);
+    if (v2Pos.ok) {
+      void loadStateForSession(session);
+      return { ok: true, order: v2Pos.data?.order || newOrder };
+    }
     const res = await syncLiveHotelDataApi(session, { posOrders: nextOrders });
     return res.ok ? { ok: true, order: newOrder } : { ok: false, error: res.error };
   };
@@ -1870,15 +2205,94 @@ export const PmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return res.ok ? { ok: true } : { ok: false, error: res.error };
   };
 
-  const undoCheckout: PmsContextValue['undoCheckout'] = async (invoiceId, reason) => {
+  const reviseCheckout: PmsContextValue['reviseCheckout'] = async (input) => {
     if (!session) return { ok: false, error: 'Not authenticated' };
-    const orig = state.invoices.find((i) => i.id === invoiceId);
-    if (!orig) return { ok: false, error: 'Invoice not found.' };
-    if (orig.documentType === 'CreditNote' || orig.invoiceType === 'Credit Note') {
+    const todayStr = getTodayIst();
+    const mappedPays = (input.payments || [])
+      .filter((p) => Number(p.amount) > 0)
+      .map((p, idx) => ({
+        id: `REV-PAY-${Date.now()}-${idx}`,
+        amount: r2(Number(p.amount)),
+        method: p.method || 'UPI',
+        paymentMethod: p.method || 'UPI',
+        reference: p.reference,
+        date: todayStr,
+      }));
+    setSyncing(true);
+    const v2Rev = await authoritativeReviseCheckoutV2Api(session, {
+      stayId: input.stayId,
+      bookingId: input.stayId,
+      checkinId: input.stayId,
+      discountOverride: r2(Math.max(0, Number(input.discount) || 0)),
+      extraCharges:
+        Number(input.extraChargeAmt) > 0
+          ? [
+              {
+                id: `REV-EXT-${Date.now()}`,
+                kind: 'other',
+                description: input.extraChargeDesc?.trim() || 'Revised Extra Charge',
+                amount: r2(Number(input.extraChargeAmt)),
+                date: todayStr,
+              },
+            ]
+          : undefined,
+      payments: mappedPays,
+      reason: input.reason?.trim() || 'Checkout revised from mobile app',
+    });
+    if (v2Rev.ok) {
+      await loadStateForSession(session);
+      setSyncing(false);
+      return { ok: true };
+    }
+    setSyncing(false);
+    return { ok: false, error: v2Rev.error || 'Could not revise checkout on server.' };
+  };
+
+  const undoCheckout: PmsContextValue['undoCheckout'] = async (invoiceOrStayId, reason) => {
+    if (!session) return { ok: false, error: 'Not authenticated' };
+    const orig =
+      state.invoices.find((i) => i.id === invoiceOrStayId) ||
+      state.invoices.find(
+        (i) =>
+          !i.isSeparateInvoice &&
+          i.invoiceStatus !== 'Superseded' &&
+          i.invoiceType !== 'Credit Note' &&
+          (i.bookingId === invoiceOrStayId || i.checkInId === invoiceOrStayId)
+      );
+    const matchedStayBkg = state.bookings.find(
+      (b) => b.id === invoiceOrStayId || (orig && b.id === orig.bookingId)
+    );
+    const matchedStayChk = state.checkins.find(
+      (c) =>
+        c.id === invoiceOrStayId ||
+        c.bookingId === invoiceOrStayId ||
+        (orig && (c.id === orig.checkInId || c.bookingId === orig.bookingId))
+    );
+    const stayId = matchedStayBkg?.id || matchedStayChk?.bookingId || matchedStayChk?.id || orig?.bookingId || orig?.checkInId || invoiceOrStayId;
+
+    if (orig && (orig.documentType === 'CreditNote' || orig.invoiceType === 'Credit Note')) {
       return { ok: false, error: 'Cannot undo a Credit Note.' };
     }
-    if (orig.invoiceStatus === 'Superseded' || orig.supersededByCreditNoteId) {
+    if (orig && (orig.invoiceStatus === 'Superseded' || orig.supersededByCreditNoteId)) {
       return { ok: false, error: 'Checkout was already reversed for this invoice.' };
+    }
+
+    setSyncing(true);
+    const v2Undo = await authoritativeUndoCheckoutV2Api(session, {
+      stayId,
+      bookingId: matchedStayBkg?.id || orig?.bookingId || stayId,
+      checkinId: matchedStayChk?.id || orig?.checkInId || stayId,
+      invoiceId: orig?.id,
+      reason: reason?.trim() || 'Undo Checkout — Stay reopened to In-House',
+    });
+    if (v2Undo.ok) {
+      await loadStateForSession(session);
+      setSyncing(false);
+      return { ok: true, creditNote: v2Undo.data?.creditNote };
+    }
+    setSyncing(false);
+    if (!orig) {
+      return { ok: false, error: v2Undo.error || 'Could not undo checkout on server.' };
     }
 
     const nowIso = new Date().toISOString();
@@ -2200,6 +2614,18 @@ export const PmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const addExpenseEntry: PmsContextValue['addExpenseEntry'] = async (input) => {
     if (!session) return;
     const todayStr = getTodayIst();
+    const v2Exp = await createExpenseV2Api(session, {
+      category: input.category,
+      vendorName: input.vendorName,
+      description: input.description,
+      amount: Number(input.amount) || 0,
+      paymentMethod: input.paymentMethod,
+      date: todayStr,
+    });
+    if (v2Exp.ok) {
+      await loadStateForSession(session);
+      return;
+    }
     const newExp: Expense = {
       id: `EXP-${Date.now().toString().slice(-6)}`,
       expenseNo: `EXP-${Date.now().toString().slice(-5)}`,
@@ -2556,6 +2982,21 @@ export const PmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!session) return { ok: false, error: 'Not authenticated' };
     const amt = r2(Math.max(0, Number(input.amount) || 0));
     if (amt <= 0) return { ok: false, error: 'Enter a valid amount greater than ₹0.' };
+    const matchedChk = state.checkins.find(
+      (c) => c.bookingId === input.bookingId || c.id === input.bookingId
+    );
+    const v2Pay = await recordPaymentV2Api(session, {
+      bookingId: input.bookingId,
+      checkinId: matchedChk?.id,
+      amount: amt,
+      method: input.paymentMethod || 'UPI',
+      reference: input.notes?.trim() || undefined,
+      notes: input.notes?.trim() || 'Mobile Settlement',
+    });
+    if (v2Pay.ok) {
+      await loadStateForSession(session);
+      return { ok: true };
+    }
     const todayStr = getTodayIst();
     const payEntry = {
       id: `PAY-MAN-${Date.now()}`,
@@ -2589,7 +3030,7 @@ export const PmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       bookings: nextBookings,
       checkins: nextCheckins,
     });
-    return res.ok ? { ok: true } : { ok: false, error: res.error };
+    return res.ok ? { ok: true } : { ok: false, error: v2Pay.error || res.error };
   };
 
   const saveNightAuditClosing: PmsContextValue['saveNightAuditClosing'] = async (input) => {
@@ -2859,7 +3300,10 @@ export const PmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!session) return;
     const next = state.notifications.map((n) => ({ ...n, read: true }));
     setState((prev) => ({ ...prev, notifications: next }));
-    await syncLiveHotelDataApi(session, { notifications: next });
+    const v2Notif = await markNotificationsReadV2Api(session);
+    if (!v2Notif.ok) {
+      await syncLiveHotelDataApi(session, { notifications: next });
+    }
   };
 
   return (
@@ -2872,12 +3316,17 @@ export const PmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         syncError,
         hotelProfile,
         state,
+        hubSummary,
+        dailyCollection,
+        financeLoading,
+        loadFinanceWindow,
         setAuthenticatedSession,
         logout,
         refreshLiveState,
         createAdvanceBooking,
         performCheckIn,
         performCheckout,
+        reviseCheckout,
         generateSeparateOrNewInvoice,
         undoCheckout,
         updateRoomStatusOrRate,

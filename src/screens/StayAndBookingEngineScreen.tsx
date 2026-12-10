@@ -132,7 +132,7 @@ export const StayAndBookingEngineScreen: React.FC<StayAndBookingEngineScreenProp
               { label: 'Occupied', val: String(occupiedToday), bg: COLORS.roseSoft, color: COLORS.rose },
               { label: 'Available', val: String(availableToday), bg: COLORS.emeraldSoft, color: COLORS.emerald },
               { label: 'Due Out Today', val: String(dueOutToday), bg: COLORS.amberSoft, color: COLORS.amber },
-              { label: 'Blocked', val: String(blockedToday), bg: '#F1F5F9', color: COLORS.textSecondary },
+              { label: 'Blocked', val: String(blockedToday), bg: COLORS.neutralSoft, color: COLORS.neutral },
             ].map((k) => (
               <View key={k.label} style={[styles.kpiCard, { backgroundColor: k.bg }]}>
                 <Text style={[styles.kpiVal, { color: k.color }]}>{k.val}</Text>
@@ -348,7 +348,7 @@ export const StayAndBookingEngineScreen: React.FC<StayAndBookingEngineScreenProp
                               style={[
                                 styles.tapeCell,
                                 isBlocked
-                                  ? { backgroundColor: '#F1F5F9', borderColor: COLORS.border }
+                                  ? { backgroundColor: COLORS.neutralSoft, borderColor: COLORS.border }
                                   : isDirty
                                   ? { backgroundColor: COLORS.amberSoft, borderColor: COLORS.amberBorder }
                                   : { backgroundColor: '#F8FFF9', borderColor: '#E2F2E8' },
@@ -716,7 +716,7 @@ const styles = StyleSheet.create({
   dateColHeaderToday: { backgroundColor: '#F5E4B8' },
   dateDayText: { fontSize: 10, fontWeight: '700', color: COLORS.textSecondary },
   dateNumText: { fontSize: 11, fontWeight: '800', color: COLORS.textPrimary },
-  tapeRow: { flexDirection: 'row', borderBottomWidth: 1, borderBottomColor: '#F1F5F9' },
+  tapeRow: { flexDirection: 'row', borderBottomWidth: 1, borderBottomColor: '#F2EDE3' },
   roomColCell: {
     width: 78,
     paddingVertical: 8,
@@ -743,14 +743,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingVertical: 9,
     borderTopWidth: 1,
-    borderTopColor: '#F1F5F9',
+    borderTopColor: '#F2EDE3',
   },
   forecastDate: { fontSize: 11.5, fontWeight: '800', color: COLORS.textPrimary },
   forecastIso: { fontSize: 9.5, color: COLORS.textMuted },
   progressTrack: {
     height: 7,
     borderRadius: 99,
-    backgroundColor: '#E2E8F0',
+    backgroundColor: '#ECE6DA',
     overflow: 'hidden',
     marginBottom: 4,
   },
@@ -763,7 +763,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingVertical: 10,
     borderTopWidth: 1,
-    borderTopColor: '#F1F5F9',
+    borderTopColor: '#F2EDE3',
     gap: 8,
   },
   catTitle: { fontSize: 13, fontWeight: '800', color: COLORS.textPrimary },

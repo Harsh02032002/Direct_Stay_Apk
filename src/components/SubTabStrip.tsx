@@ -29,15 +29,15 @@ export const SubTabStrip: React.FC<SubTabStripProps> = ({ tabs, activeId, onSele
           return (
             <TouchableOpacity
               key={tab.id}
-              activeOpacity={0.82}
+              activeOpacity={0.8}
               onPress={() => onSelect(tab.id)}
               style={[styles.pill, isActive && styles.pillActive]}
             >
               {IconComp ? (
                 <IconComp
                   size={14}
-                  color={isActive ? COLORS.espresso : COLORS.textSecondary}
-                  strokeWidth={isActive ? 2.4 : 2}
+                  color={isActive ? COLORS.goldDark : COLORS.textSecondary}
+                  strokeWidth={1.85}
                 />
               ) : null}
               <Text style={[styles.pillText, isActive && styles.pillTextActive]} numberOfLines={1}>
@@ -60,59 +60,59 @@ export const SubTabStrip: React.FC<SubTabStripProps> = ({ tabs, activeId, onSele
 
 const styles = StyleSheet.create({
   container: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: COLORS.bg,
     borderBottomWidth: 1,
     borderBottomColor: COLORS.border,
   },
   scrollContent: {
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    gap: 8,
+    paddingHorizontal: 16,
+    paddingVertical: 9,
+    gap: 7,
     alignItems: 'center',
   },
   pill: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 14,
-    paddingVertical: 9,
+    gap: 5,
+    height: 34,
+    paddingHorizontal: 13,
     borderRadius: 999,
-    backgroundColor: '#F6F3EE',
+    backgroundColor: COLORS.card,
     borderWidth: 1,
-    borderColor: '#E8E1D5',
+    borderColor: COLORS.border,
     flexShrink: 0,
   },
   pillActive: {
-    backgroundColor: COLORS.gold,
-    borderColor: COLORS.goldDark,
+    backgroundColor: COLORS.cream,
+    borderColor: COLORS.gold,
   },
   pillText: {
     fontSize: 12,
-    fontWeight: '700',
+    fontWeight: '500',
     color: COLORS.textSecondary,
   },
   pillTextActive: {
-    color: COLORS.espresso,
-    fontWeight: '800',
+    color: COLORS.goldDark,
+    fontWeight: '600',
   },
   countChip: {
     minWidth: 18,
     paddingHorizontal: 5,
     paddingVertical: 1,
     borderRadius: 10,
-    backgroundColor: '#E5DEC9',
+    backgroundColor: COLORS.neutralSoft,
     alignItems: 'center',
     justifyContent: 'center',
   },
   countChipActive: {
-    backgroundColor: 'rgba(255, 255, 255, 0.72)',
+    backgroundColor: '#FFFFFF',
   },
   countText: {
     fontSize: 10,
-    fontWeight: '800',
-    color: COLORS.espresso,
+    fontWeight: '700',
+    color: COLORS.textSecondary,
   },
   countTextActive: {
-    color: COLORS.espresso,
+    color: COLORS.goldDark,
   },
 });

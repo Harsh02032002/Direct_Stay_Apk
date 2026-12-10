@@ -1,9 +1,11 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { View, Text, TouchableOpacity, TextInput, ScrollView, StyleSheet } from 'react-native';
 import { Search, Calendar, X } from 'lucide-react-native';
-import { COLORS } from '../theme/colors';
+import { COLORS, RADII } from '../theme/colors';
+import { addDaysIst, getTodayIst } from '../utils/reportingDates';
+import { CustomDateRangeModal } from './CustomDateRangeModal';
 
-export type QuickDateFilter = 'all' | 'today' | 'yesterday' | 'upcoming' | 'month' | 'custom';
+export type QuickDateFilter = 'all' | 'today' | 'yesterday' | '7days' | 'upcoming' | 'month' | 'custom';
 
 interface DateFilterBarProps {
   activeFilter: QuickDateFilter;
@@ -50,13 +52,13 @@ export function matchesQuickDateFilter(
   const clean = normalizeFilterDate(dateStr);
   if (!clean) return false;
 
-  const now = new Date();
-  const todayStr = toLocalIsoDate(now);
-  const yest = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
-  const yesterdayStr = toLocalIsoDate(yest);
+  const todayStr = getTodayIst();
+  const yesterdayStr = addDaysIst(todayStr, -1);
+  const weekStartStr = addDaysIst(todayStr, -6);
 
   if (filter === 'today') return clean === todayStr;
   if (filter === 'yesterday') return clean === yesterdayStr;
+  if (filter === '7days') return clean >= weekStartStr && clean <= todayStr;
   if (filter === 'upcoming') return clean >= todayStr;
   if (filter === 'month') return clean.slice(0, 7) === todayStr.slice(0, 7);
   if (filter === 'custom') {
@@ -81,198 +83,154 @@ export const DateFilterBar: React.FC<DateFilterBarProps> = ({
   searchPlaceholder = 'Search guest, room, ID...',
   showUpcoming = false,
 }) => {
+  const [calendarOpen, setCalendarOpen] = useState(false);
   const supportsCustomRange = Boolean(onChangeFromDate || onChangeToDate);
+  const todayStr = getTodayIst();
 
   const options: Array<{ id: QuickDateFilter; label: string }> = [
     { id: 'all', label: 'All' },
     { id: 'today', label: 'Today' },
     { id: 'yesterday', label: 'Yesterday' },
+    { id: '7days', label: '7 days' },
     ...(showUpcoming ? [{ id: 'upcoming' as QuickDateFilter, label: 'Upcoming' }] : []),
-    { id: 'month', label: 'This Month' },
-    ...(supportsCustomRange ? [{ id: 'custom' as QuickDateFilter, label: 'From → To' }] : []),
+    { id: 'month', label: 'This month' },
+    ...(supportsCustomRange
+      ? [
+          {
+            id: 'custom' as QuickDateFilter,
+            label:
+              activeFilter === 'custom' && fromDate
+                ? toDate && toDate !== fromDate
+                  ? `${fromDate.slice(5)} → ${toDate.slice(5)}`
+                  : fromDate.slice(5)
+                : 'Custom',
+          },
+        ]
+      : []),
   ];
 
   return (
     <View style={styles.wrap}>
+      {onChangeSearch ? (
+        <View style={styles.searchBox}>
+          <Search size={15} color={COLORS.textSecondary} />
+          <TextInput
+            value={searchQuery || ''}
+            onChangeText={onChangeSearch}
+            placeholder={searchPlaceholder}
+            placeholderTextColor="#ABA397"
+            style={styles.searchInput}
+          />
+          {searchQuery && searchQuery.length > 0 ? (
+            <TouchableOpacity onPress={() => onChangeSearch('')}>
+              <X size={14} color={COLORS.textSecondary} />
+            </TouchableOpacity>
+          ) : null}
+        </View>
+      ) : null}
+
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={styles.chipsRow}
       >
-        <View style={styles.filterTag}>
-          <Calendar size={12} color={COLORS.goldDark} />
-          <Text style={styles.filterTagText}>Date:</Text>
-        </View>
         {options.map((opt) => {
           const active = activeFilter === opt.id;
           return (
             <TouchableOpacity
               key={opt.id}
-              onPress={() => onChangeFilter(opt.id)}
+              activeOpacity={0.8}
+              onPress={() => {
+                if (opt.id === 'custom' && supportsCustomRange) {
+                  setCalendarOpen(true);
+                } else {
+                  onChangeFilter(opt.id);
+                }
+              }}
               style={[styles.chip, active && styles.chipActive]}
             >
+              {opt.id === 'custom' ? (
+                <Calendar
+                  size={12}
+                  color={active ? '#FFFFFF' : COLORS.textSecondary}
+                  strokeWidth={1.85}
+                />
+              ) : null}
               <Text style={[styles.chipText, active && styles.chipTextActive]}>{opt.label}</Text>
             </TouchableOpacity>
           );
         })}
       </ScrollView>
 
-      {supportsCustomRange && activeFilter === 'custom' && (
-        <View style={styles.rangeRow}>
-          <View style={styles.rangeField}>
-            <Text style={styles.rangeLabel}>From</Text>
-            <TextInput
-              value={fromDate || ''}
-              onChangeText={(val) => onChangeFromDate?.(val)}
-              placeholder="YYYY-MM-DD"
-              placeholderTextColor={COLORS.textMuted}
-              style={styles.rangeInput}
-            />
-          </View>
-          <Text style={styles.rangeArrow}>→</Text>
-          <View style={styles.rangeField}>
-            <Text style={styles.rangeLabel}>To</Text>
-            <TextInput
-              value={toDate || ''}
-              onChangeText={(val) => onChangeToDate?.(val)}
-              placeholder="YYYY-MM-DD"
-              placeholderTextColor={COLORS.textMuted}
-              style={styles.rangeInput}
-            />
-          </View>
-          {Boolean(fromDate || toDate) && (
-            <TouchableOpacity
-              onPress={() => {
-                onChangeFromDate?.('');
-                onChangeToDate?.('');
-              }}
-              style={styles.clearRangeBtn}
-            >
-              <X size={13} color={COLORS.textSecondary} />
-            </TouchableOpacity>
-          )}
-        </View>
-      )}
-
-      {onChangeSearch && (
-        <View style={styles.searchBox}>
-          <Search size={14} color={COLORS.textMuted} />
-          <TextInput
-            value={searchQuery || ''}
-            onChangeText={onChangeSearch}
-            placeholder={searchPlaceholder}
-            placeholderTextColor={COLORS.textMuted}
-            style={styles.searchInput}
-          />
-        </View>
-      )}
+      {supportsCustomRange ? (
+        <CustomDateRangeModal
+          visible={calendarOpen}
+          initialFrom={fromDate || todayStr}
+          initialTo={toDate || fromDate || todayStr}
+          onApply={(f, t) => {
+            onChangeFromDate?.(f);
+            onChangeToDate?.(t);
+            onChangeFilter('custom');
+          }}
+          onClose={() => setCalendarOpen(false)}
+        />
+      ) : null}
     </View>
   );
 };
 
 const styles = StyleSheet.create({
   wrap: {
-    backgroundColor: '#FFFFFF',
-    paddingHorizontal: 12,
-    paddingVertical: 9,
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.border,
-    gap: 8,
-  },
-  chipsRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 7,
-  },
-  filterTag: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    marginRight: 2,
-  },
-  filterTagText: {
-    fontSize: 11,
-    fontWeight: '800',
-    color: COLORS.textSecondary,
-  },
-  chip: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 999,
-    backgroundColor: '#F5F2EC',
-    borderWidth: 1,
-    borderColor: '#E5DEC9',
-  },
-  chipActive: {
-    backgroundColor: COLORS.gold,
-    borderColor: COLORS.goldDark,
-  },
-  chipText: {
-    fontSize: 11.5,
-    fontWeight: '700',
-    color: COLORS.textSecondary,
-  },
-  chipTextActive: {
-    color: COLORS.espresso,
-    fontWeight: '800',
-  },
-  rangeRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  rangeField: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    height: 36,
-    paddingHorizontal: 10,
-    borderRadius: 9,
-    backgroundColor: '#FAF8F4',
-    borderWidth: 1,
-    borderColor: '#E5DEC9',
-  },
-  rangeLabel: {
-    fontSize: 10.5,
-    fontWeight: '800',
-    color: COLORS.goldDark,
-  },
-  rangeInput: {
-    flex: 1,
-    fontSize: 12,
-    fontWeight: '600',
-    color: COLORS.textPrimary,
-    paddingVertical: 0,
-  },
-  rangeArrow: {
-    fontSize: 12,
-    fontWeight: '800',
-    color: COLORS.textSecondary,
-  },
-  clearRangeBtn: {
-    width: 30,
-    height: 30,
-    borderRadius: 8,
-    backgroundColor: '#F1F5F9',
-    alignItems: 'center',
-    justifyContent: 'center',
+    backgroundColor: COLORS.bg,
+    paddingHorizontal: 16,
+    paddingTop: 10,
+    paddingBottom: 8,
+    gap: 9,
   },
   searchBox: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    height: 38,
-    paddingHorizontal: 11,
-    borderRadius: 10,
-    backgroundColor: '#F8F6F2',
+    height: 42,
+    paddingHorizontal: 12,
+    borderRadius: RADII.input,
+    backgroundColor: COLORS.card,
     borderWidth: 1,
     borderColor: COLORS.border,
   },
   searchInput: {
     flex: 1,
-    fontSize: 12.5,
+    fontSize: 13,
     color: COLORS.textPrimary,
     paddingVertical: 0,
+  },
+  chipsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  chip: {
+    height: 30,
+    paddingHorizontal: 11,
+    borderRadius: 999,
+    backgroundColor: COLORS.card,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  chipActive: {
+    backgroundColor: COLORS.espresso,
+    borderColor: COLORS.espresso,
+  },
+  chipText: {
+    fontSize: 11.5,
+    fontWeight: '500',
+    color: COLORS.textSecondary,
+  },
+  chipTextActive: {
+    color: '#FFFFFF',
+    fontWeight: '600',
   },
 });

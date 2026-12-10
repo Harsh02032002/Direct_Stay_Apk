@@ -1033,7 +1033,7 @@ export const InvoicesScreen: React.FC = () => {
                 paddingVertical: 11,
                 fontSize: 14,
                 color: COLORS.textPrimary,
-                backgroundColor: '#F8FAFC',
+                backgroundColor: '#FCFAF6',
                 marginBottom: 14,
               }}
             />
@@ -1264,7 +1264,7 @@ const styles = StyleSheet.create({
     marginTop: 10,
     paddingTop: 9,
     borderTopWidth: 1,
-    borderTopColor: '#F1F5F9',
+    borderTopColor: '#F2EDE3',
   },
   lockBadge: {
     flexDirection: 'row',
@@ -1389,7 +1389,7 @@ const styles = StyleSheet.create({
     alignItems: 'flex-start',
     paddingVertical: 5,
     borderBottomWidth: 1,
-    borderBottomColor: '#F1F5F9',
+    borderBottomColor: '#F2EDE3',
   },
   ledgerDesc: {
     fontSize: 11.5,
@@ -1494,7 +1494,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 8,
     borderRadius: 10,
-    backgroundColor: '#F1F5F9',
+    backgroundColor: '#F1EEE8',
     borderWidth: 1,
     borderColor: COLORS.border,
   },
@@ -1525,7 +1525,7 @@ const styles = StyleSheet.create({
     borderRadius: 11,
     borderWidth: 1,
     borderColor: COLORS.border,
-    backgroundColor: '#F8FAFC',
+    backgroundColor: '#FCFAF6',
     marginBottom: 10,
   },
   scopeToggleText: { fontSize: 11.5, fontWeight: '700', color: COLORS.textPrimary },
