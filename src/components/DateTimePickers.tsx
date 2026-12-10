@@ -442,8 +442,8 @@ const styles = StyleSheet.create({
     borderColor: COLORS.border,
   },
   quickChipActive: {
-    backgroundColor: COLORS.espresso,
-    borderColor: COLORS.espresso,
+    backgroundColor: COLORS.activePillBg,
+    borderColor: COLORS.activePillBorder,
   },
   quickChipText: {
     fontSize: 11.5,
@@ -451,7 +451,8 @@ const styles = StyleSheet.create({
     color: COLORS.textSecondary,
   },
   quickChipTextActive: {
-    color: '#FFFFFF',
+    color: COLORS.activePillText,
+    fontWeight: '700',
   },
   monthBar: {
     flexDirection: 'row',
@@ -507,7 +508,9 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.cream,
   },
   daySelected: {
-    backgroundColor: COLORS.espresso,
+    backgroundColor: COLORS.activePillBg,
+    borderWidth: 1.5,
+    borderColor: COLORS.activePillBorder,
   },
   dayText: {
     fontSize: 13,
@@ -515,11 +518,13 @@ const styles = StyleSheet.create({
     color: COLORS.textPrimary,
   },
   dayTextSelected: {
-    color: COLORS.gold,
+    color: COLORS.activePillText,
     fontWeight: '800',
   },
   clockHero: {
-    backgroundColor: COLORS.espresso,
+    backgroundColor: COLORS.cream,
+    borderWidth: 1,
+    borderColor: COLORS.goldBorder,
     borderRadius: RADII.card,
     paddingHorizontal: 16,
     paddingVertical: 14,
@@ -530,13 +535,15 @@ const styles = StyleSheet.create({
   clockReadout: {
     fontSize: 32,
     fontWeight: '800',
-    color: '#FFFFFF',
+    color: COLORS.textPrimary,
     fontVariant: ['tabular-nums'],
     letterSpacing: 1,
   },
   merToggle: {
     flexDirection: 'row',
-    backgroundColor: '#2B2621',
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: COLORS.border,
     borderRadius: 10,
     padding: 3,
     gap: 4,
@@ -547,15 +554,18 @@ const styles = StyleSheet.create({
     borderRadius: 8,
   },
   merPillActive: {
-    backgroundColor: COLORS.gold,
+    backgroundColor: COLORS.activePillBg,
+    borderWidth: 1,
+    borderColor: COLORS.activePillBorder,
   },
   merText: {
     fontSize: 13,
-    fontWeight: '800',
-    color: '#A69E92',
+    fontWeight: '700',
+    color: COLORS.textSecondary,
   },
   merTextActive: {
-    color: COLORS.espresso,
+    color: COLORS.activePillText,
+    fontWeight: '800',
   },
   secLbl: {
     fontSize: 10.5,
@@ -582,8 +592,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   numCellActive: {
-    backgroundColor: COLORS.espresso,
-    borderColor: COLORS.espresso,
+    backgroundColor: COLORS.activePillBg,
+    borderColor: COLORS.activePillBorder,
   },
   numCellText: {
     fontSize: 13,
@@ -592,7 +602,8 @@ const styles = StyleSheet.create({
     fontVariant: ['tabular-nums'],
   },
   numCellTextActive: {
-    color: COLORS.gold,
+    color: COLORS.activePillText,
+    fontWeight: '800',
   },
   applyBtn: {
     height: 48,

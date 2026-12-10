@@ -430,7 +430,9 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.cream,
   },
   dayEdge: {
-    backgroundColor: COLORS.espresso,
+    backgroundColor: COLORS.activePillBg,
+    borderWidth: 1.5,
+    borderColor: COLORS.activePillBorder,
   },
   dayStartRadius: {
     borderTopLeftRadius: 10,
@@ -454,8 +456,8 @@ const styles = StyleSheet.create({
     color: COLORS.textPrimary,
   },
   dayTextEdge: {
-    fontWeight: '700',
-    color: COLORS.gold,
+    fontWeight: '800',
+    color: COLORS.activePillText,
   },
   presetRow: {
     flexDirection: 'row',

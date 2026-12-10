@@ -621,7 +621,7 @@ export const CheckoutClearanceModal: React.FC<CheckoutClearanceModalProps> = ({
                     onPress={toggleSplitFood}
                     style={[styles.splitToggleBtn, splitFoodRoom && styles.splitToggleBtnOn]}
                   >
-                    <Text style={[styles.splitToggleTxt, splitFoodRoom && { color: '#FFF' }]}>
+                    <Text style={[styles.splitToggleTxt, splitFoodRoom && { color: COLORS.emerald }]}>
                       {splitFoodRoom ? '✓ Split ON' : 'Split Food Bill'}
                     </Text>
                   </TouchableOpacity>
@@ -648,8 +648,8 @@ export const CheckoutClearanceModal: React.FC<CheckoutClearanceModalProps> = ({
                           }}
                           style={[styles.hybridChip, roomIsHybrid && styles.hybridChipActive]}
                         >
-                          <Split size={12} color={roomIsHybrid ? COLORS.gold : COLORS.espresso} />
-                          <Text style={[styles.hybridChipTxt, roomIsHybrid && { color: COLORS.gold }]}>
+                          <Split size={12} color={roomIsHybrid ? COLORS.activePillText : COLORS.espresso} />
+                          <Text style={[styles.hybridChipTxt, roomIsHybrid && { color: COLORS.activePillText }]}>
                             {roomIsHybrid ? 'Hybrid Split ON' : 'Hybrid Split'}
                           </Text>
                         </TouchableOpacity>
@@ -716,8 +716,8 @@ export const CheckoutClearanceModal: React.FC<CheckoutClearanceModalProps> = ({
                           }}
                           style={[styles.hybridChip, foodIsHybrid && styles.hybridChipActive]}
                         >
-                          <Split size={12} color={foodIsHybrid ? COLORS.gold : COLORS.espresso} />
-                          <Text style={[styles.hybridChipTxt, foodIsHybrid && { color: COLORS.gold }]}>
+                          <Split size={12} color={foodIsHybrid ? COLORS.activePillText : COLORS.espresso} />
+                          <Text style={[styles.hybridChipTxt, foodIsHybrid && { color: COLORS.activePillText }]}>
                             {foodIsHybrid ? 'Hybrid Split ON' : 'Hybrid Split'}
                           </Text>
                         </TouchableOpacity>
@@ -780,8 +780,8 @@ export const CheckoutClearanceModal: React.FC<CheckoutClearanceModalProps> = ({
                       }}
                       style={[styles.hybridChip, isHybrid && styles.hybridChipActive]}
                     >
-                      <Split size={12} color={isHybrid ? COLORS.gold : COLORS.espresso} />
-                      <Text style={[styles.hybridChipTxt, isHybrid && { color: COLORS.gold }]}>
+                      <Split size={12} color={isHybrid ? COLORS.activePillText : COLORS.espresso} />
+                      <Text style={[styles.hybridChipTxt, isHybrid && { color: COLORS.activePillText }]}>
                         {isHybrid ? 'Hybrid Split ON' : 'Hybrid / Split Pay'}
                       </Text>
                     </TouchableOpacity>
@@ -1081,7 +1081,9 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.gold,
   },
   splitToggleBtnOn: {
-    backgroundColor: COLORS.emerald,
+    backgroundColor: COLORS.emeraldSoft,
+    borderWidth: 1,
+    borderColor: COLORS.emeraldBorder,
   },
   splitToggleTxt: {
     fontSize: 11,
@@ -1122,8 +1124,8 @@ const styles = StyleSheet.create({
     borderColor: COLORS.border,
   },
   hybridChipActive: {
-    backgroundColor: COLORS.espresso,
-    borderColor: COLORS.espresso,
+    backgroundColor: COLORS.activePillBg,
+    borderColor: COLORS.activePillBorder,
   },
   hybridChipTxt: {
     fontSize: 11,
@@ -1155,8 +1157,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   miniChipActive: {
-    backgroundColor: COLORS.espresso,
-    borderColor: COLORS.espresso,
+    backgroundColor: COLORS.activePillBg,
+    borderColor: COLORS.activePillBorder,
   },
   miniChipTxt: {
     fontSize: 11,
@@ -1164,7 +1166,8 @@ const styles = StyleSheet.create({
     color: COLORS.textSecondary,
   },
   miniChipTxtActive: {
-    color: COLORS.gold,
+    color: COLORS.activePillText,
+    fontWeight: '800',
   },
   delRowBtn: {
     width: 34,

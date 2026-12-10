@@ -313,18 +313,48 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
     return flat.filter((c) => c.displayState === rackFilter);
   }, [metrics.rackByCategory, rackFilter]);
 
-  const roomTileColor = (st: RoomRackCardInfo['displayState']) => {
+  const roomTilePalette = (st: RoomRackCardInfo['displayState']) => {
     switch (st) {
       case 'Occupied':
-        return COLORS.roomOccupied;
+        return {
+          bg: COLORS.roseSoft,
+          border: COLORS.roseBorder,
+          num: '#8B352A',
+          sub: '#A34A3F',
+          dot: COLORS.rose,
+        };
       case 'Booked':
-        return COLORS.roomReserved;
+        return {
+          bg: COLORS.blueSoft,
+          border: COLORS.blueBorder,
+          num: '#235382',
+          sub: '#3E6E9E',
+          dot: COLORS.blue,
+        };
       case 'Dirty':
-        return COLORS.roomDirty;
+        return {
+          bg: COLORS.amberSoft,
+          border: COLORS.amberBorder,
+          num: '#85580E',
+          sub: '#9E6E1E',
+          dot: COLORS.amber,
+        };
       case 'Blocked':
-        return COLORS.roomOutOfOrder;
+        return {
+          bg: COLORS.neutralSoft,
+          border: COLORS.neutralBorder,
+          num: '#575148',
+          sub: '#767066',
+          dot: COLORS.neutral,
+        };
       default:
-        return COLORS.roomAvailable;
+        return {
+          bg: COLORS.emeraldSoft,
+          border: COLORS.emeraldBorder,
+          num: '#1E5B3A',
+          sub: '#3B7856',
+          dot: COLORS.emerald,
+        };
     }
   };
 
@@ -464,7 +494,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                 ) : null}
               </>
             ) : (
-              <View style={[styles.splitSeg, { flex: 1, backgroundColor: '#332E28' }]} />
+              <View style={[styles.splitSeg, { flex: 1, backgroundColor: '#E8E1D3' }]} />
             )}
           </View>
 
@@ -688,19 +718,28 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
           </ScrollView>
 
           <View style={styles.roomGrid}>
-            {filteredRackCards.map((card) => (
-              <TouchableOpacity
-                key={card.room.id}
-                activeOpacity={0.82}
-                onPress={() => setSelectedRoomCard(card)}
-                style={[styles.roomTile, { backgroundColor: roomTileColor(card.displayState) }]}
-              >
-                <Text style={styles.roomTileNum}>{card.room.number}</Text>
-                <Text style={styles.roomTileSub} numberOfLines={1}>
-                  {card.guestName ? card.guestName.split(' ')[0] : card.room.category?.slice(0, 6) || card.displayState}
-                </Text>
-              </TouchableOpacity>
-            ))}
+            {filteredRackCards.map((card) => {
+              const tone = roomTilePalette(card.displayState);
+              return (
+                <TouchableOpacity
+                  key={card.room.id}
+                  activeOpacity={0.82}
+                  onPress={() => setSelectedRoomCard(card)}
+                  style={[
+                    styles.roomTile,
+                    { backgroundColor: tone.bg, borderColor: tone.border },
+                  ]}
+                >
+                  <View style={styles.roomTileTopRow}>
+                    <View style={[styles.roomTileDot, { backgroundColor: tone.dot }]} />
+                    <Text style={[styles.roomTileNum, { color: tone.num }]}>{card.room.number}</Text>
+                  </View>
+                  <Text style={[styles.roomTileSub, { color: tone.sub }]} numberOfLines={1}>
+                    {card.guestName ? card.guestName.split(' ')[0] : card.room.category?.slice(0, 6) || card.displayState}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
           </View>
 
           {/* Compact Utility Row: Assign / Move Room */}
@@ -832,7 +871,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                         setSelectedRoomCard(null);
                         onNavigateModule('frontDesk', 'inhouse');
                       }}
-                      style={styles.sheetGoldBtn}
+                      style={[styles.sheetGoldBtn, { flex: 1, width: undefined }]}
                     >
                       <Text style={styles.sheetGoldText}>Open guest folio</Text>
                     </TouchableOpacity>
@@ -849,7 +888,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                         nonce: Date.now(),
                       });
                     }}
-                    style={styles.sheetGoldBtn}
+                    style={[styles.sheetGoldBtn, { flex: 1, width: undefined }]}
                   >
                     <Text style={styles.sheetGoldText}>Walk-in check in · Room {selectedRoomCard.room.number}</Text>
                   </TouchableOpacity>
@@ -905,7 +944,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                     onPress={() => setAssignRoomNo(r.number)}
                     style={[styles.rmPickPill, assignRoomNo === r.number && styles.rmPickPillActive]}
                   >
-                    <Text style={[styles.rmPickTxt, assignRoomNo === r.number && { color: COLORS.gold }]}>
+                    <Text style={[styles.rmPickTxt, assignRoomNo === r.number && { color: COLORS.activePillText }]}>
                       {r.number}
                     </Text>
                   </TouchableOpacity>
@@ -955,7 +994,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                     onPress={() => setMoveRoomNo(r.number)}
                     style={[styles.rmPickPill, moveRoomNo === r.number && styles.rmPickPillActive]}
                   >
-                    <Text style={[styles.rmPickTxt, moveRoomNo === r.number && { color: COLORS.gold }]}>
+                    <Text style={[styles.rmPickTxt, moveRoomNo === r.number && { color: COLORS.activePillText }]}>
                       {r.number}
                     </Text>
                   </TouchableOpacity>
@@ -1012,7 +1051,9 @@ const styles = StyleSheet.create({
     color: COLORS.goldDark,
   },
   heroCard: {
-    backgroundColor: COLORS.hero,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1.5,
+    borderColor: COLORS.goldBorder,
     borderRadius: RADII.card,
     padding: 16,
   },
@@ -1025,33 +1066,35 @@ const styles = StyleSheet.create({
   heroEyebrow: {
     flex: 1,
     fontSize: 10,
-    fontWeight: '600',
+    fontWeight: '700',
     letterSpacing: 0.7,
-    color: '#A69E92',
+    color: COLORS.textSecondary,
   },
   heroDelta: {
-    backgroundColor: '#2C2720',
+    backgroundColor: COLORS.cream,
+    borderWidth: 1,
+    borderColor: COLORS.goldBorder,
     paddingHorizontal: 9,
     paddingVertical: 3.5,
     borderRadius: 999,
   },
   heroDeltaText: {
     fontSize: 10.5,
-    fontWeight: '600',
-    color: COLORS.gold,
+    fontWeight: '700',
+    color: COLORS.goldDark,
   },
   heroMoney: {
     fontSize: 32,
     fontWeight: '700',
-    color: '#FFFFFF',
+    color: COLORS.textPrimary,
     letterSpacing: -0.7,
     marginTop: 6,
     fontVariant: ['tabular-nums'],
   },
   splitTrack: {
-    height: 5,
+    height: 6,
     borderRadius: 99,
-    backgroundColor: '#332E28',
+    backgroundColor: '#EFEAE0',
     flexDirection: 'row',
     gap: 2,
     overflow: 'hidden',
@@ -1079,8 +1122,8 @@ const styles = StyleSheet.create({
   },
   splitTxt: {
     fontSize: 11,
-    fontWeight: '500',
-    color: '#D8D2C8',
+    fontWeight: '600',
+    color: COLORS.textSecondary,
     fontVariant: ['tabular-nums'],
   },
   expiryBanner: {
@@ -1213,20 +1256,31 @@ const styles = StyleSheet.create({
   roomTile: {
     width: '22.8%',
     minWidth: 68,
-    borderRadius: 11,
+    borderRadius: 12,
+    borderWidth: 1,
     paddingVertical: 9,
     paddingHorizontal: 6,
     alignItems: 'center',
   },
+  roomTileTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  roomTileDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+  },
   roomTileNum: {
     fontSize: 13.5,
     fontWeight: '700',
-    color: '#FFFFFF',
+    color: COLORS.textPrimary,
   },
   roomTileSub: {
     fontSize: 9.5,
     fontWeight: '500',
-    color: 'rgba(255,255,255,0.88)',
+    color: COLORS.textSecondary,
     marginTop: 2,
   },
   rackTools: {
@@ -1324,8 +1378,10 @@ const styles = StyleSheet.create({
     color: COLORS.textSecondary,
   },
   sheetGoldBtn: {
-    flex: 1,
+    width: '100%',
     height: 46,
+    minHeight: 46,
+    paddingHorizontal: 14,
     borderRadius: RADII.button,
     backgroundColor: COLORS.gold,
     alignItems: 'center',
@@ -1389,8 +1445,8 @@ const styles = StyleSheet.create({
     borderColor: COLORS.border,
   },
   rmPickPillActive: {
-    backgroundColor: COLORS.espresso,
-    borderColor: COLORS.espresso,
+    backgroundColor: COLORS.activePillBg,
+    borderColor: COLORS.activePillBorder,
   },
   rmPickTxt: {
     fontSize: 13,

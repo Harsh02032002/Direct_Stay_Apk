@@ -223,7 +223,7 @@ export const ModulesDrawerModal: React.FC<ModulesDrawerModalProps> = ({
               </View>
             </View>
             <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
-              <X size={18} color={COLORS.goldBright} />
+              <X size={18} color={COLORS.textPrimary} />
             </TouchableOpacity>
           </View>
 
@@ -255,7 +255,7 @@ export const ModulesDrawerModal: React.FC<ModulesDrawerModalProps> = ({
                         <View style={[styles.navIconWrap, isActive && styles.navIconWrapActive]}>
                           <IconComp
                             size={17}
-                            color={isActive ? COLORS.espresso : COLORS.goldBright}
+                            color={isActive ? COLORS.activePillText : COLORS.goldDark}
                             strokeWidth={2.2}
                           />
                         </View>
@@ -301,7 +301,7 @@ export const ModulesDrawerModal: React.FC<ModulesDrawerModalProps> = ({
                 onLogout();
               }}
             >
-              <LogOut size={16} color="#FDA4AF" />
+              <LogOut size={16} color={COLORS.rose} />
               <Text style={styles.logoutText}>Sign Out from Admin Panel</Text>
             </TouchableOpacity>
           </View>
@@ -318,14 +318,14 @@ const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
     flexDirection: 'row',
-    backgroundColor: 'rgba(15, 11, 9, 0.68)',
+    backgroundColor: 'rgba(30, 26, 20, 0.35)',
   },
   drawerPanel: {
     width: '84%',
     maxWidth: 340,
-    backgroundColor: COLORS.espresso,
+    backgroundColor: COLORS.card,
     borderRightWidth: 1,
-    borderRightColor: 'rgba(196, 154, 58, 0.4)',
+    borderRightColor: COLORS.border,
   },
   dismissArea: {
     flex: 1,
@@ -337,7 +337,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingBottom: 14,
     borderBottomWidth: 1,
-    borderBottomColor: 'rgba(196, 154, 58, 0.25)',
+    borderBottomColor: COLORS.border,
   },
   brandRow: {
     flex: 1,
@@ -350,17 +350,19 @@ const styles = StyleSheet.create({
     width: 36,
     height: 36,
     borderRadius: 10,
-    backgroundColor: COLORS.gold,
+    backgroundColor: COLORS.activePillBg,
+    borderWidth: 1,
+    borderColor: COLORS.activePillBorder,
     alignItems: 'center',
     justifyContent: 'center',
   },
   brandTitle: {
-    color: '#FFFFFF',
+    color: COLORS.textPrimary,
     fontSize: 15,
     fontWeight: '800',
   },
   brandSub: {
-    color: COLORS.goldBright,
+    color: COLORS.goldDark,
     fontSize: 9.5,
     fontWeight: '700',
     letterSpacing: 1,
@@ -370,9 +372,9 @@ const styles = StyleSheet.create({
     width: 34,
     height: 34,
     borderRadius: 10,
-    backgroundColor: COLORS.espressoLight,
+    backgroundColor: COLORS.surfaceWarm,
     borderWidth: 1,
-    borderColor: COLORS.espressoBorder,
+    borderColor: COLORS.border,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -385,13 +387,12 @@ const styles = StyleSheet.create({
     gap: 5,
   },
   sectionLabel: {
-    color: COLORS.goldBright,
+    color: COLORS.goldDark,
     fontSize: 10,
     fontWeight: '800',
     letterSpacing: 1.2,
     paddingHorizontal: 8,
     marginBottom: 3,
-    opacity: 0.9,
   },
   navItem: {
     flexDirection: 'row',
@@ -400,38 +401,41 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 9,
     borderRadius: 12,
-    backgroundColor: 'rgba(255, 255, 255, 0.03)',
+    backgroundColor: COLORS.surfaceWarm,
+    borderWidth: 1,
+    borderColor: COLORS.borderLight,
   },
   navItemActive: {
-    backgroundColor: COLORS.gold,
+    backgroundColor: COLORS.activePillBg,
+    borderColor: COLORS.activePillBorder,
   },
   navIconWrap: {
     width: 32,
     height: 32,
     borderRadius: 9,
-    backgroundColor: 'rgba(196, 154, 58, 0.14)',
+    backgroundColor: COLORS.goldSoft,
     alignItems: 'center',
     justifyContent: 'center',
   },
   navIconWrapActive: {
-    backgroundColor: 'rgba(23, 18, 15, 0.14)',
+    backgroundColor: '#FFFFFF',
   },
   navTitle: {
-    color: '#F5EFE8',
+    color: COLORS.textPrimary,
     fontSize: 13,
     fontWeight: '700',
   },
   navTitleActive: {
-    color: COLORS.espresso,
+    color: COLORS.activePillText,
     fontWeight: '800',
   },
   navSub: {
-    color: '#9C8F84',
+    color: COLORS.textSecondary,
     fontSize: 10,
     marginTop: 1,
   },
   navSubActive: {
-    color: '#34271D',
+    color: COLORS.goldDark,
     fontWeight: '600',
   },
   badgePill: {
@@ -439,26 +443,29 @@ const styles = StyleSheet.create({
     paddingHorizontal: 6,
     paddingVertical: 2,
     borderRadius: 10,
-    backgroundColor: COLORS.rose,
+    backgroundColor: COLORS.roseSoft,
+    borderWidth: 1,
+    borderColor: COLORS.roseBorder,
     alignItems: 'center',
     justifyContent: 'center',
   },
   badgePillActive: {
-    backgroundColor: COLORS.espresso,
+    backgroundColor: '#FFFFFF',
+    borderColor: COLORS.activePillBorder,
   },
   badgeText: {
-    color: '#FFFFFF',
+    color: COLORS.rose,
     fontSize: 10,
     fontWeight: '800',
   },
   badgeTextActive: {
-    color: COLORS.goldBright,
+    color: COLORS.activePillText,
   },
   drawerFooter: {
     paddingHorizontal: 14,
     paddingTop: 10,
     borderTopWidth: 1,
-    borderTopColor: 'rgba(196, 154, 58, 0.25)',
+    borderTopColor: COLORS.border,
   },
   logoutBtn: {
     flexDirection: 'row',
@@ -467,12 +474,12 @@ const styles = StyleSheet.create({
     gap: 8,
     paddingVertical: 11,
     borderRadius: 12,
-    backgroundColor: 'rgba(225, 29, 72, 0.14)',
+    backgroundColor: COLORS.roseSoft,
     borderWidth: 1,
-    borderColor: 'rgba(253, 164, 175, 0.3)',
+    borderColor: COLORS.roseBorder,
   },
   logoutText: {
-    color: '#FDA4AF',
+    color: COLORS.rose,
     fontSize: 12.5,
     fontWeight: '800',
   },

@@ -286,13 +286,15 @@ const styles = StyleSheet.create({
     marginTop: 1,
   },
   fullBtn: {
-    backgroundColor: COLORS.espresso,
+    backgroundColor: COLORS.activePillBg,
+    borderWidth: 1,
+    borderColor: COLORS.activePillBorder,
     paddingHorizontal: 12,
     paddingVertical: 8,
     borderRadius: 999,
   },
   fullBtnText: {
-    color: COLORS.gold,
+    color: COLORS.activePillText,
     fontSize: 11.5,
     fontWeight: '700',
   },
@@ -347,8 +349,8 @@ const styles = StyleSheet.create({
     borderColor: COLORS.border,
   },
   modeChipActive: {
-    backgroundColor: COLORS.espresso,
-    borderColor: COLORS.espresso,
+    backgroundColor: COLORS.activePillBg,
+    borderColor: COLORS.activePillBorder,
   },
   modeText: {
     fontSize: 12,
@@ -356,8 +358,8 @@ const styles = StyleSheet.create({
     color: COLORS.textSecondary,
   },
   modeTextActive: {
-    color: '#FFFFFF',
-    fontWeight: '600',
+    color: COLORS.activePillText,
+    fontWeight: '700',
   },
   textInput: {
     height: 44,

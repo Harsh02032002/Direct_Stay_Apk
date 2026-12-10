@@ -1,69 +1,73 @@
-// DirectStay Design System v1.0 — Calm Warm Editorial Hospitality Palette
-// Matches approved Design System sheet (000) & Screens 001–030
+// DirectStay Design System v1.1 — Calm Light Ivory & Warm Champagne Palette
 export const COLORS = {
-  // Core surfaces & borders
-  bg: '#F8F6F1',
+  // Core surfaces & borders (airy light ivory)
+  bg: '#F9F8F4',
   card: '#FFFFFF',
   surface: '#FFFFFF',
-  surfaceWarm: '#FCFAF6',
-  border: '#ECE6DA',
+  surfaceWarm: '#FAF7F1',
+  border: '#EAE3D6',
   borderLight: '#F2EDE3',
-  divider: '#F2EDE3',
+  divider: '#F1ECE2',
 
-  // Brand & near-black hero
-  espresso: '#1E1E1E',
-  espressoLight: '#2A2723',
-  espressoBorder: '#3A342C',
-  hero: '#1E1E1E',
+  // Text & soft warm surfaces (NO harsh black blocks!)
+  espresso: '#26211B',
+  espressoLight: '#F7F2E7',
+  espressoBorder: '#E5DAC3',
+  hero: '#FFFFFF',
 
-  // Gold & cream accent (sole primary accent)
-  gold: '#D4A84B',
-  goldBright: '#D4A84B',
-  goldDark: '#B8862A',
-  goldSoft: '#FBF3E0',
-  goldBorder: '#E5D4AA',
-  cream: '#FBF3E0',
+  // Calm active pill tokens (soft champagne tint + muted gold border + warm brown ink)
+  activePillBg: '#F5E9CE',
+  activePillBorder: '#CFA64F',
+  activePillText: '#5A3F0D',
+
+  // Soft gold & cream accent
+  gold: '#E1BD68',
+  goldBright: '#A67A1F',
+  goldDark: '#9A6F1C',
+  goldSoft: '#FBF5E6',
+  goldBorder: '#E7D7B2',
+  cream: '#FBF5E6',
 
   // Typography
-  textPrimary: '#1E1E1E',
-  textSecondary: '#8A8377',
-  textMuted: '#8A8377',
+  textPrimary: '#24201B',
+  textSecondary: '#7B7468',
+  textMuted: '#8D8579',
 
-  // Semantic statuses
-  emerald: '#2E8B57',
-  emeraldSoft: '#E6F4EC',
-  emeraldBorder: '#C7E6D3',
+  // Calm semantic statuses (muted sage, soft coral, warm honey, soft sky)
+  emerald: '#2E7D54',
+  emeraldSoft: '#EBF5EF',
+  emeraldBorder: '#C7E2D2',
 
-  amber: '#C98512',
-  amberSoft: '#FBF3E0',
-  amberBorder: '#EFE2C3',
+  amber: '#B57A1A',
+  amberSoft: '#FCF5E5',
+  amberBorder: '#EEDDB7',
 
-  rose: '#C0392B',
-  roseSoft: '#FBEAE7',
-  roseBorder: '#F4CBC4',
+  rose: '#BD4B40',
+  roseSoft: '#FCEEEB',
+  roseBorder: '#F2CCC6',
 
-  neutral: '#7A7368',
-  neutralSoft: '#F1EEE8',
-  neutralBorder: '#E2DDD2',
+  neutral: '#6F685E',
+  neutralSoft: '#F3F0EA',
+  neutralBorder: '#E4DFD4',
 
-  blue: '#2F6FB0',
-  blueSoft: '#EAF2FA',
-  blueBorder: '#C6DCF0',
+  blue: '#3A72A8',
+  blueSoft: '#EDF4FA',
+  blueBorder: '#C8DDF0',
 
-  indigo: '#2F6FB0',
-  indigoSoft: '#EAF2FA',
-  indigoBorder: '#C6DCF0',
+  indigo: '#4B6CA4',
+  indigoSoft: '#EEF3FA',
+  indigoBorder: '#CCD9EE',
 
-  purple: '#7A5EA8',
-  purpleSoft: '#F4EFFA',
+  purple: '#7A639E',
+  purpleSoft: '#F4F0FA',
 
-  // Room status tiles (exact approved room tokens)
-  roomAvailable: '#2E8B57',
-  roomOccupied: '#A84432',
-  roomDirty: '#C98512',
-  roomReserved: '#2F6FB0',
-  roomOutOfOrder: '#7A7368',
-  roomDueOut: '#D4A84B',
+  // Calm pastel room status tile accents
+  roomAvailable: '#EBF5EF',
+  roomOccupied: '#FCEEEB',
+  roomDirty: '#FCF5E5',
+  roomReserved: '#EDF4FA',
+  roomOutOfOrder: '#F3F0EA',
+  roomDueOut: '#FAF2DF',
 };
 
 export const RADII = {

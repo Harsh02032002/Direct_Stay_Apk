@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   View,
   Text,
@@ -43,7 +43,12 @@ function statusColors(status: RoomStatus) {
   }
 }
 
-export const RoomsScreen: React.FC = () => {
+interface RoomsScreenProps {
+  initialSubTab?: string;
+  initialNavTick?: number;
+}
+
+export const RoomsScreen: React.FC<RoomsScreenProps> = ({ initialSubTab, initialNavTick }) => {
   const { state, updateRoomStatusOrRate, addRoomEntity, addBulkRooms, updateRoomAmenities } = usePms();
   const { width } = useWindowDimensions();
   const cardWidth = Math.floor((width - 24 - 10) / 2);
@@ -51,6 +56,13 @@ export const RoomsScreen: React.FC = () => {
   const [subTab, setSubTab] = useState<
     'rack' | 'categories' | 'buildingFloor' | 'amenities' | 'blocked' | 'packages'
   >('rack');
+
+  useEffect(() => {
+    const valid = ['rack', 'categories', 'buildingFloor', 'amenities', 'blocked', 'packages'];
+    if (initialSubTab && valid.includes(initialSubTab)) {
+      setSubTab(initialSubTab as any);
+    }
+  }, [initialSubTab, initialNavTick]);
   const [filter, setFilter] = useState<'All' | RoomStatus>('All');
   const [selectedRoom, setSelectedRoom] = useState<Room | null>(null);
   const [editRate, setEditRate] = useState('');

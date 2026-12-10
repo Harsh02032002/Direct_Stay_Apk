@@ -1231,9 +1231,9 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
                         setSubMode('reservations');
                       }
                     }}
-                    style={{ paddingHorizontal: 11, paddingVertical: 6, borderRadius: 8, backgroundColor: COLORS.espresso }}
+                    style={{ paddingHorizontal: 11, paddingVertical: 6, borderRadius: 8, backgroundColor: COLORS.activePillBg, borderWidth: 1, borderColor: COLORS.activePillBorder }}
                   >
-                    <Text style={{ fontSize: 11, fontWeight: '800', color: COLORS.gold }}>
+                    <Text style={{ fontSize: 11, fontWeight: '800', color: COLORS.activePillText }}>
                       {inlineSuccess.category === 'group' || inlineSuccess.category === 'event' || inlineSuccess.category === 'corporate'
                         ? 'View in Groups & Events →'
                         : inlineSuccess.isCheckedIn
@@ -1819,10 +1819,10 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
                           style={[
                             styles.bulkToggleBtn,
                             { paddingHorizontal: 10, paddingVertical: 5 },
-                            active && { backgroundColor: COLORS.indigo, borderColor: COLORS.indigo },
+                            active && { backgroundColor: COLORS.indigoSoft, borderColor: COLORS.indigoBorder },
                           ]}
                         >
-                          <Text style={[styles.bulkToggleText, active && { color: '#FFFFFF', fontWeight: '800' }]}>
+                          <Text style={[styles.bulkToggleText, active && { color: COLORS.indigo, fontWeight: '800' }]}>
                             {hr}h
                           </Text>
                         </TouchableOpacity>
@@ -2047,10 +2047,10 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
                               }}
                               style={[
                                 styles.bulkToggleBtn,
-                                active && { backgroundColor: COLORS.espresso, borderColor: COLORS.espresso },
+                                active && { backgroundColor: COLORS.activePillBg, borderColor: COLORS.activePillBorder },
                               ]}
                             >
-                              <Text style={[styles.bulkToggleText, active && { color: COLORS.goldBright, fontWeight: '800' }]}>
+                              <Text style={[styles.bulkToggleText, active && { color: COLORS.activePillText, fontWeight: '800' }]}>
                                 {ag.name}{ag.agencyName ? ` (${ag.agencyName})` : ''}
                               </Text>
                             </TouchableOpacity>
@@ -2420,11 +2420,11 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
                   style={[
                     styles.bulkToggleBtn,
                     { flexDirection: 'row', alignItems: 'center', gap: 5 },
-                    isHybridCheckInPay && { backgroundColor: COLORS.espresso, borderColor: COLORS.espresso },
+                    isHybridCheckInPay && { backgroundColor: COLORS.activePillBg, borderColor: COLORS.activePillBorder },
                   ]}
                 >
-                  <Split size={12} color={isHybridCheckInPay ? COLORS.gold : COLORS.espresso} />
-                  <Text style={[styles.bulkToggleText, isHybridCheckInPay && { color: COLORS.gold, fontWeight: '800' }]}>
+                  <Split size={12} color={isHybridCheckInPay ? COLORS.activePillText : COLORS.espresso} />
+                  <Text style={[styles.bulkToggleText, isHybridCheckInPay && { color: COLORS.activePillText, fontWeight: '800' }]}>
                     {isHybridCheckInPay ? 'Hybrid Split ON' : 'Hybrid / Split Pay'}
                   </Text>
                 </TouchableOpacity>
@@ -2448,10 +2448,10 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
                               style={[
                                 styles.bulkToggleBtn,
                                 { flexGrow: 1, alignItems: 'center', paddingVertical: 6 },
-                                active && { backgroundColor: COLORS.espresso, borderColor: COLORS.espresso },
+                                active && { backgroundColor: COLORS.activePillBg, borderColor: COLORS.activePillBorder },
                               ]}
                             >
-                              <Text style={[styles.bulkToggleText, { fontSize: 10.5 }, active && { color: COLORS.gold, fontWeight: '800' }]}>
+                              <Text style={[styles.bulkToggleText, { fontSize: 10.5 }, active && { color: COLORS.activePillText, fontWeight: '800' }]}>
                                 {pmLabel}
                               </Text>
                             </TouchableOpacity>
@@ -2708,10 +2708,10 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
                         onPress={() => setResSegment(seg.id)}
                         style={[
                           styles.bulkToggleBtn,
-                          active && { backgroundColor: COLORS.espresso, borderColor: COLORS.espresso },
+                          active && { backgroundColor: COLORS.activePillBg, borderColor: COLORS.activePillBorder },
                         ]}
                       >
-                        <Text style={[styles.bulkToggleText, active && { color: COLORS.gold, fontWeight: '800' }]}>
+                        <Text style={[styles.bulkToggleText, active && { color: COLORS.activePillText, fontWeight: '800' }]}>
                           {seg.label}
                         </Text>
                       </TouchableOpacity>
@@ -2781,9 +2781,9 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
                             loadAdvanceBookingIntoCheckIn(b);
                             toast.info(`Loaded ${b.guestName} into Check-In form.`, 'Reservation Loaded');
                           }}
-                          style={[styles.checkoutBtn, { backgroundColor: COLORS.emerald }]}
+                          style={[styles.checkoutBtn, { backgroundColor: COLORS.emeraldSoft, borderWidth: 1, borderColor: COLORS.emeraldBorder }]}
                         >
-                          <Text style={[styles.checkoutBtnText, { color: '#FFF' }]}>Check-In</Text>
+                          <Text style={[styles.checkoutBtnText, { color: COLORS.emerald }]}>Check-In</Text>
                         </TouchableOpacity>
                         <TouchableOpacity
                           onPress={() => setStatusConfirmTarget(b)}
@@ -3051,10 +3051,10 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
                         style={[
                           styles.bulkToggleBtn,
                           { paddingHorizontal: 8, paddingVertical: 4 },
-                          checkedOutFilter === f.id && { backgroundColor: COLORS.espresso, borderColor: COLORS.espresso },
+                          checkedOutFilter === f.id && { backgroundColor: COLORS.activePillBg, borderColor: COLORS.activePillBorder },
                         ]}
                       >
-                        <Text style={[styles.bulkToggleText, checkedOutFilter === f.id && { color: COLORS.gold, fontWeight: '800' }]}>
+                        <Text style={[styles.bulkToggleText, checkedOutFilter === f.id && { color: COLORS.activePillText, fontWeight: '800' }]}>
                           {f.label}
                         </Text>
                       </TouchableOpacity>
@@ -3581,10 +3581,10 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
                         onPress={() => setGroupSegment(seg.id)}
                         style={[
                           styles.bulkToggleBtn,
-                          active && { backgroundColor: COLORS.espresso, borderColor: COLORS.espresso },
+                          active && { backgroundColor: COLORS.activePillBg, borderColor: COLORS.activePillBorder },
                         ]}
                       >
-                        <Text style={[styles.bulkToggleText, active && { color: COLORS.gold, fontWeight: '800' }]}>
+                        <Text style={[styles.bulkToggleText, active && { color: COLORS.activePillText, fontWeight: '800' }]}>
                           {seg.label}
                         </Text>
                       </TouchableOpacity>
@@ -3637,9 +3637,9 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
                         {!b.isCheckedIn && !b.isCompleted && b.status !== 'Cancelled' ? (
                           <TouchableOpacity
                             onPress={() => loadAdvanceBookingIntoCheckIn(b)}
-                            style={[styles.checkoutBtn, { backgroundColor: COLORS.emerald }]}
+                            style={[styles.checkoutBtn, { backgroundColor: COLORS.emeraldSoft, borderWidth: 1, borderColor: COLORS.emeraldBorder }]}
                           >
-                            <Text style={[styles.checkoutBtnText, { color: '#FFF' }]}>Check-In</Text>
+                            <Text style={[styles.checkoutBtnText, { color: COLORS.emerald }]}>Check-In</Text>
                           </TouchableOpacity>
                         ) : null}
                         {b.isCheckedIn && !b.isCompleted ? (
@@ -3692,9 +3692,9 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
                     `Complete your fast Digital Check-In at ${hotelProfile?.name || 'our hotel'}: ${selfServiceUrl}`
                   )
                 }
-                style={[styles.primaryActionBtn, { backgroundColor: '#16A34A', borderColor: '#15803D' }]}
+                style={[styles.primaryActionBtn, { backgroundColor: COLORS.emeraldSoft, borderColor: COLORS.emeraldBorder }]}
               >
-                <Text style={[styles.primaryActionText, { color: '#FFFFFF' }]}>
+                <Text style={[styles.primaryActionText, { color: COLORS.emerald }]}>
                   Send Self-Check-In Link via WhatsApp
                 </Text>
               </TouchableOpacity>
@@ -4105,10 +4105,10 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
                             style={[
                               styles.bulkToggleBtn,
                               { flex: 1, alignItems: 'center', paddingVertical: 7 },
-                              active && { backgroundColor: COLORS.espresso, borderColor: COLORS.espresso },
+                              active && { backgroundColor: COLORS.activePillBg, borderColor: COLORS.activePillBorder },
                             ]}
                           >
-                            <Text style={[styles.bulkToggleText, { fontSize: 10 }, active && { color: COLORS.gold }]}>
+                            <Text style={[styles.bulkToggleText, { fontSize: 10 }, active && { color: COLORS.activePillText, fontWeight: '800' }]}>
                               {pm}
                             </Text>
                           </TouchableOpacity>

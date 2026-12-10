@@ -437,7 +437,7 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
                 17 live IST-synced registers matching DirectStay Web /admin
               </Text>
             </View>
-            <FileBarChart2 size={28} color={COLORS.goldBright} />
+            <FileBarChart2 size={28} color={COLORS.goldDark} />
           </View>
 
           <View style={styles.hubSearchWrap}>
@@ -482,9 +482,12 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
         <View style={styles.quickShortcutsRow}>
           <TouchableOpacity
             onPress={() => setActiveReport('daily_collection_sheet')}
-            style={[styles.quickReportBtn, { backgroundColor: COLORS.espresso }]}
+            style={[
+              styles.quickReportBtn,
+              { backgroundColor: COLORS.activePillBg, borderColor: COLORS.activePillBorder },
+            ]}
           >
-            <Text style={[styles.quickReportText, { color: COLORS.goldBright }]}>
+            <Text style={[styles.quickReportText, { color: COLORS.activePillText }]}>
               19-Col Collection Sheet
             </Text>
           </TouchableOpacity>
@@ -580,7 +583,7 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
       {/* Sticky Report Header */}
       <View style={styles.reportTopBar}>
         <TouchableOpacity onPress={() => setActiveReport(null)} style={styles.backBtn}>
-          <ArrowLeft size={16} color={COLORS.goldBright} />
+          <ArrowLeft size={16} color={COLORS.goldDark} />
           <Text style={styles.backBtnText}>Hub</Text>
         </TouchableOpacity>
         <View style={{ flex: 1 }}>
@@ -594,15 +597,15 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
         <TouchableOpacity onPress={() => toggleFavourite(activeReport)} style={styles.iconPillBtn}>
           <Star
             size={15}
-            color={COLORS.goldBright}
-            fill={isFavActive ? COLORS.goldBright : 'transparent'}
+            color={COLORS.goldDark}
+            fill={isFavActive ? COLORS.gold : 'transparent'}
           />
         </TouchableOpacity>
         <TouchableOpacity onPress={handlePrintPdf} style={styles.iconPillBtn}>
-          <Printer size={15} color={COLORS.goldBright} />
+          <Printer size={15} color={COLORS.goldDark} />
         </TouchableOpacity>
         <TouchableOpacity onPress={handleExportCsv} style={styles.iconPillBtn}>
-          <Download size={15} color={COLORS.goldBright} />
+          <Download size={15} color={COLORS.goldDark} />
         </TouchableOpacity>
       </View>
 
@@ -723,13 +726,13 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
                 </View>
                 <View style={styles.darkKpiBox}>
                   <Text style={styles.darkKpiL}>Pure Cash (+)</Text>
-                  <Text style={[styles.darkKpiV, { color: '#6EE7B7' }]}>
+                  <Text style={[styles.darkKpiV, { color: COLORS.emerald }]}>
                     {formatMoney(bundle.dailyCollectionSheet.totals.cash)}
                   </Text>
                 </View>
                 <View style={styles.darkKpiBox}>
                   <Text style={styles.darkKpiL}>UPI + Bank/Card</Text>
-                  <Text style={[styles.darkKpiV, { color: '#93C5FD' }]}>
+                  <Text style={[styles.darkKpiV, { color: COLORS.blue }]}>
                     {formatMoney(
                       bundle.dailyCollectionSheet.totals.upi +
                         bundle.dailyCollectionSheet.totals.bankCard
@@ -738,7 +741,7 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
                 </View>
                 <View style={styles.darkKpiBox}>
                   <Text style={styles.darkKpiL}>Cash Outflows (-)</Text>
-                  <Text style={[styles.darkKpiV, { color: '#FDA4AF' }]}>
+                  <Text style={[styles.darkKpiV, { color: COLORS.rose }]}>
                     {formatMoney(
                       bundle.dailyCollectionSheet.cashExpenses +
                         bundle.dailyCollectionSheet.cashHandovers +
@@ -1343,7 +1346,7 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
               <View style={styles.rowBetween}>
                 <View style={{ flex: 1 }}>
                   <View style={styles.rowGap6}>
-                    <Moon size={14} color={COLORS.goldBright} />
+                    <Moon size={14} color={COLORS.goldDark} />
                     <Text style={styles.darkEyebrow}>OPERATIONAL NIGHT AUDIT (IST)</Text>
                   </View>
                   <Text style={styles.hubHeroTitle}>Cash Drawer & Business Day Close</Text>
@@ -1374,13 +1377,13 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
                 </View>
                 <View style={styles.darkKpiBox}>
                   <Text style={styles.darkKpiL}>2. Pure Cash (+)</Text>
-                  <Text style={[styles.darkKpiV, { color: '#6EE7B7' }]}>
+                  <Text style={[styles.darkKpiV, { color: COLORS.emerald }]}>
                     +{formatMoney(bundle.dailyCollectionSheet.totals.cash)}
                   </Text>
                 </View>
                 <View style={styles.darkKpiBox}>
                   <Text style={styles.darkKpiL}>3. Digital / UPI</Text>
-                  <Text style={[styles.darkKpiV, { color: '#93C5FD' }]}>
+                  <Text style={[styles.darkKpiV, { color: COLORS.blue }]}>
                     {formatMoney(
                       bundle.dailyCollectionSheet.totals.upi +
                         bundle.dailyCollectionSheet.totals.bankCard
@@ -1389,7 +1392,7 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
                 </View>
                 <View style={styles.darkKpiBox}>
                   <Text style={styles.darkKpiL}>4. Expected Cash</Text>
-                  <Text style={[styles.darkKpiV, { color: COLORS.goldBright }]}>
+                  <Text style={[styles.darkKpiV, { color: COLORS.goldDark }]}>
                     {formatMoney(bundle.dailyCollectionSheet.expectedClosingCash)}
                   </Text>
                 </View>
@@ -1802,18 +1805,22 @@ const styles = StyleSheet.create({
   twoCol: { flexDirection: 'row', gap: 8 },
 
   hubHero: {
-    backgroundColor: COLORS.espresso,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1.5,
+    borderColor: COLORS.goldBorder,
     borderRadius: 16,
     padding: 15,
     gap: 10,
   },
-  hubHeroEyebrow: { color: COLORS.goldBright, fontSize: 10, fontWeight: '900', letterSpacing: 0.7 },
-  hubHeroTitle: { color: '#FFFFFF', fontSize: 17, fontWeight: '900', marginTop: 2 },
-  hubHeroSub: { color: '#C7BBB0', fontSize: 11.5, marginTop: 2 },
+  hubHeroEyebrow: { color: COLORS.goldDark, fontSize: 10, fontWeight: '800', letterSpacing: 0.7 },
+  hubHeroTitle: { color: COLORS.textPrimary, fontSize: 17, fontWeight: '800', marginTop: 2 },
+  hubHeroSub: { color: COLORS.textSecondary, fontSize: 11.5, marginTop: 2 },
   hubSearchWrap: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: COLORS.surface,
+    backgroundColor: COLORS.surfaceWarm,
+    borderWidth: 1,
+    borderColor: COLORS.border,
     borderRadius: 11,
     paddingHorizontal: 10,
     gap: 8,
@@ -1828,9 +1835,9 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: COLORS.border,
   },
-  catPillActive: { backgroundColor: COLORS.espresso, borderColor: COLORS.espresso },
-  catPillText: { fontSize: 11.5, fontWeight: '800', color: COLORS.textSecondary },
-  catPillTextActive: { color: COLORS.goldBright },
+  catPillActive: { backgroundColor: COLORS.activePillBg, borderColor: COLORS.activePillBorder },
+  catPillText: { fontSize: 11.5, fontWeight: '700', color: COLORS.textSecondary },
+  catPillTextActive: { color: COLORS.activePillText, fontWeight: '800' },
 
   quickShortcutsRow: { flexDirection: 'row', gap: 7 },
   quickReportBtn: {
@@ -1866,11 +1873,20 @@ const styles = StyleSheet.create({
   hubCardCat: { fontSize: 9.5, fontWeight: '800', color: COLORS.textMuted, textTransform: 'uppercase' },
   hubCardTitle: { fontSize: 13, fontWeight: '900', color: COLORS.textPrimary },
   hubCardDesc: { fontSize: 11, color: COLORS.textSecondary, lineHeight: 15 },
-  newBadge: { backgroundColor: COLORS.emerald, paddingHorizontal: 5, paddingVertical: 1, borderRadius: 5 },
-  newBadgeText: { color: '#FFFFFF', fontSize: 8.5, fontWeight: '900' },
+  newBadge: {
+    backgroundColor: COLORS.emeraldSoft,
+    borderWidth: 1,
+    borderColor: COLORS.emeraldBorder,
+    paddingHorizontal: 5,
+    paddingVertical: 1,
+    borderRadius: 5,
+  },
+  newBadgeText: { color: COLORS.emerald, fontSize: 8.5, fontWeight: '900' },
 
   reportTopBar: {
-    backgroundColor: COLORS.espresso,
+    backgroundColor: '#FFFFFF',
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.border,
     paddingHorizontal: 12,
     paddingVertical: 9,
     flexDirection: 'row',
@@ -1881,23 +1897,23 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    backgroundColor: COLORS.espressoLight,
+    backgroundColor: COLORS.cream,
     paddingHorizontal: 9,
     paddingVertical: 6,
     borderRadius: 9,
     borderWidth: 1,
-    borderColor: COLORS.espressoBorder,
+    borderColor: COLORS.goldBorder,
   },
-  backBtnText: { color: COLORS.goldBright, fontSize: 11.5, fontWeight: '800' },
-  reportTopTitle: { color: '#FFFFFF', fontSize: 13.5, fontWeight: '900' },
-  reportTopDates: { color: '#C7BBB0', fontSize: 10.5, fontWeight: '600' },
+  backBtnText: { color: COLORS.goldDark, fontSize: 11.5, fontWeight: '800' },
+  reportTopTitle: { color: COLORS.textPrimary, fontSize: 13.5, fontWeight: '800' },
+  reportTopDates: { color: COLORS.textSecondary, fontSize: 10.5, fontWeight: '600' },
   iconPillBtn: {
     width: 32,
     height: 32,
     borderRadius: 9,
-    backgroundColor: COLORS.espressoLight,
+    backgroundColor: COLORS.surfaceWarm,
     borderWidth: 1,
-    borderColor: COLORS.espressoBorder,
+    borderColor: COLORS.border,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1917,9 +1933,9 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: COLORS.border,
   },
-  tabPillActive: { backgroundColor: COLORS.espresso, borderColor: COLORS.espresso },
-  tabPillText: { fontSize: 11, fontWeight: '800', color: COLORS.textSecondary },
-  tabPillTextActive: { color: COLORS.goldBright },
+  tabPillActive: { backgroundColor: COLORS.activePillBg, borderColor: COLORS.activePillBorder },
+  tabPillText: { fontSize: 11, fontWeight: '700', color: COLORS.textSecondary },
+  tabPillTextActive: { color: COLORS.activePillText, fontWeight: '800' },
 
   filterCard: {
     backgroundColor: COLORS.surface,
@@ -1937,9 +1953,9 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: COLORS.border,
   },
-  presetChipActive: { backgroundColor: COLORS.espresso, borderColor: COLORS.espresso },
-  presetText: { fontSize: 11, fontWeight: '800', color: COLORS.textSecondary },
-  presetTextActive: { color: COLORS.goldBright },
+  presetChipActive: { backgroundColor: COLORS.activePillBg, borderColor: COLORS.activePillBorder },
+  presetText: { fontSize: 11, fontWeight: '700', color: COLORS.textSecondary },
+  presetTextActive: { color: COLORS.activePillText, fontWeight: '800' },
   dateFieldWrap: {
     flex: 1,
     flexDirection: 'row',
@@ -1965,35 +1981,37 @@ const styles = StyleSheet.create({
   searchInput: { flex: 1, paddingVertical: 7, fontSize: 12, color: COLORS.textPrimary },
 
   darkSummaryCard: {
-    backgroundColor: COLORS.espresso,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1.5,
+    borderColor: COLORS.goldBorder,
     borderRadius: 15,
     padding: 13,
     gap: 10,
   },
-  darkEyebrow: { color: COLORS.goldBright, fontSize: 10, fontWeight: '900', letterSpacing: 0.6 },
+  darkEyebrow: { color: COLORS.goldDark, fontSize: 10, fontWeight: '800', letterSpacing: 0.6 },
   darkKpiBox: {
     width: '48.4%',
-    backgroundColor: COLORS.espressoLight,
+    backgroundColor: COLORS.surfaceWarm,
     borderRadius: 10,
     padding: 10,
     borderWidth: 1,
-    borderColor: COLORS.espressoBorder,
+    borderColor: COLORS.border,
   },
-  darkKpiL: { color: '#C7BBB0', fontSize: 10, fontWeight: '700' },
-  darkKpiV: { color: '#FFFFFF', fontSize: 15, fontWeight: '900', marginTop: 3 },
+  darkKpiL: { color: COLORS.textSecondary, fontSize: 10, fontWeight: '700' },
+  darkKpiV: { color: COLORS.textPrimary, fontSize: 15, fontWeight: '800', marginTop: 3 },
   closingCashBar: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    backgroundColor: 'rgba(196,154,58,0.18)',
+    backgroundColor: COLORS.cream,
     borderWidth: 1,
-    borderColor: COLORS.gold,
+    borderColor: COLORS.goldBorder,
     borderRadius: 10,
     paddingHorizontal: 12,
     paddingVertical: 9,
   },
-  closingCashLabel: { color: '#F5F0E8', fontSize: 12, fontWeight: '800' },
-  closingCashVal: { color: COLORS.goldBright, fontSize: 16, fontWeight: '900' },
+  closingCashLabel: { color: COLORS.textPrimary, fontSize: 12, fontWeight: '800' },
+  closingCashVal: { color: COLORS.goldDark, fontSize: 16, fontWeight: '800' },
 
   nightCloseBtn: {
     backgroundColor: COLORS.gold,
@@ -2001,15 +2019,15 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     borderRadius: 10,
   },
-  nightCloseBtnText: { color: COLORS.espresso, fontSize: 12, fontWeight: '900' },
+  nightCloseBtnText: { color: COLORS.espresso, fontSize: 12, fontWeight: '800' },
   nightSuccessBox: {
-    backgroundColor: 'rgba(16,185,129,0.2)',
+    backgroundColor: COLORS.emeraldSoft,
     borderRadius: 9,
     padding: 8,
     borderWidth: 1,
-    borderColor: COLORS.emerald,
+    borderColor: COLORS.emeraldBorder,
   },
-  nightSuccessText: { color: '#A7F3D0', fontSize: 11.5, fontWeight: '800' },
+  nightSuccessText: { color: COLORS.emerald, fontSize: 11.5, fontWeight: '700' },
 
   card: {
     backgroundColor: COLORS.surface,
@@ -2048,12 +2066,14 @@ const styles = StyleSheet.create({
   collectBtn: {
     marginTop: 4,
     alignSelf: 'flex-start',
-    backgroundColor: COLORS.espresso,
+    backgroundColor: COLORS.activePillBg,
+    borderWidth: 1,
+    borderColor: COLORS.activePillBorder,
     paddingHorizontal: 11,
     paddingVertical: 6,
     borderRadius: 8,
   },
-  collectBtnText: { color: COLORS.goldBright, fontSize: 11, fontWeight: '800' },
+  collectBtnText: { color: COLORS.activePillText, fontSize: 11, fontWeight: '800' },
   cnBox: {
     backgroundColor: COLORS.amberSoft,
     borderRadius: 10,
@@ -2086,10 +2106,10 @@ const styles = StyleSheet.create({
   },
   varianceBox: { borderRadius: 10, padding: 10 },
   primaryDarkBtn: {
-    backgroundColor: COLORS.espresso,
+    backgroundColor: COLORS.gold,
     paddingVertical: 11,
     borderRadius: 11,
     alignItems: 'center',
   },
-  primaryDarkBtnText: { color: COLORS.goldBright, fontSize: 12.5, fontWeight: '900' },
+  primaryDarkBtnText: { color: COLORS.espresso, fontSize: 12.5, fontWeight: '800' },
 });

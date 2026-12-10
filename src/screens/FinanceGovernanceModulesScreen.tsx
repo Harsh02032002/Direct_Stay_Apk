@@ -32,6 +32,7 @@ import {
 } from '../components/DesignSystemUI';
 import { COLORS } from '../theme/colors';
 import { SubTabStrip } from '../components/SubTabStrip';
+import { PaymentModeDetailsCard, getPaymentChoices } from '../components/PaymentModeDetailsCard';
 import {
   DateFilterBar,
   matchesQuickDateFilter,
@@ -62,6 +63,8 @@ interface Props {
     | 'auditLogs'
     | 'notifications'
     | 'profile';
+  initialSubTab?: string;
+  initialNavTick?: number;
 }
 
 function classifyPaymentBucket(rawMethod?: string): 'cash' | 'upi' | 'card' | 'bank' {
@@ -78,7 +81,11 @@ function classifyPaymentBucket(rawMethod?: string): 'cash' | 'upi' | 'card' | 'b
   return 'cash';
 }
 
-export const FinanceGovernanceModulesScreen: React.FC<Props> = ({ moduleId }) => {
+export const FinanceGovernanceModulesScreen: React.FC<Props> = ({
+  moduleId,
+  initialSubTab,
+  initialNavTick,
+}) => {
   const {
     session,
     state,
@@ -157,8 +164,44 @@ export const FinanceGovernanceModulesScreen: React.FC<Props> = ({ moduleId }) =>
   const [rmbTitle, setRmbTitle] = useState('');
   const [rmbAmt, setRmbAmt] = useState('');
   const [cfgTab, setCfgTab] = useState<
-    'all' | 'properties' | 'tax' | 'payment_mode' | 'whatsapp' | 'shift' | 'coupons' | 'master'
+    'all' | 'profile_setup' | 'properties' | 'tax' | 'payment_mode' | 'whatsapp' | 'shift' | 'coupons' | 'master'
   >('all');
+
+  useEffect(() => {
+    if (!initialSubTab) return;
+    if (moduleId === 'profile') {
+      const validCfg = [
+        'all',
+        'profile_setup',
+        'properties',
+        'tax',
+        'payment_mode',
+        'whatsapp',
+        'shift',
+        'coupons',
+        'master',
+      ];
+      if (validCfg.includes(initialSubTab)) setCfgTab(initialSubTab as any);
+    } else if (moduleId === 'staff') {
+      const validHrm = ['staff', 'roles', 'attendance', 'salary', 'roster', 'leaves'];
+      if (validHrm.includes(initialSubTab)) setHrmTab(initialSubTab as any);
+    } else if (moduleId === 'finance') {
+      const validFin = [
+        'overview',
+        'income',
+        'expenses',
+        'petty',
+        'cash_bank',
+        'vouchers',
+        'vendors',
+        'owners',
+        'reimbursements',
+        'closing',
+        'pl_gst',
+      ];
+      if (validFin.includes(initialSubTab)) setFinTab(initialSubTab as any);
+    }
+  }, [moduleId, initialSubTab, initialNavTick]);
   const [waTemplate, setWaTemplate] = useState(
     'Namaste {{guestName}}, thank you for choosing {{hotelName}}! Room {{roomNumber}} is confirmed.'
   );
@@ -1013,45 +1056,47 @@ export const FinanceGovernanceModulesScreen: React.FC<Props> = ({ moduleId }) =>
         <ScrollView contentContainerStyle={styles.scroll}>
           {finTab === 'overview' && (
             <>
-              {/* Near-Black Server-Authoritative Finance Hero Card (GET /api/finance/hub-summary) */}
+              {/* Light Calm Server-Authoritative Finance Hero Card (GET /api/finance/hub-summary) */}
               {hubSummary?.financialSummary ? (
                 <View
                   style={{
-                    backgroundColor: COLORS.hero,
+                    backgroundColor: '#FFFFFF',
+                    borderWidth: 1.5,
+                    borderColor: COLORS.goldBorder,
                     borderRadius: 16,
                     padding: 16,
                     gap: 8,
                   }}
                 >
                   <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <Text style={{ fontSize: 10, fontWeight: '600', letterSpacing: 0.7, color: '#A69E92' }}>
+                    <Text style={{ fontSize: 10, fontWeight: '700', letterSpacing: 0.7, color: COLORS.textSecondary }}>
                       SERVER-VERIFIED NET CASH FLOW · V2
                     </Text>
-                    <View style={{ backgroundColor: '#2C2720', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 99 }}>
-                      <Text style={{ fontSize: 10, fontWeight: '600', color: COLORS.gold }}>
+                    <View style={{ backgroundColor: COLORS.cream, borderWidth: 1, borderColor: COLORS.goldBorder, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 99 }}>
+                      <Text style={{ fontSize: 10, fontWeight: '700', color: COLORS.goldDark }}>
                         Rev #{hubSummary.stateRevision || 1}
                       </Text>
                     </View>
                   </View>
-                  <Text style={{ fontSize: 30, fontWeight: '700', color: '#FFFFFF', fontVariant: ['tabular-nums'] }}>
+                  <Text style={{ fontSize: 30, fontWeight: '700', color: COLORS.textPrimary, fontVariant: ['tabular-nums'] }}>
                     {formatInr(hubSummary.financialSummary.profitability?.netOperatingCashFlow ?? netBalance)}
                   </Text>
-                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', paddingTop: 6, borderTopWidth: 1, borderTopColor: '#2E2924' }}>
+                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', paddingTop: 8, borderTopWidth: 1, borderTopColor: COLORS.divider }}>
                     <View>
-                      <Text style={{ fontSize: 10, color: '#A69E92' }}>Cash Inflow</Text>
-                      <Text style={{ fontSize: 13, fontWeight: '700', color: '#6EE7A8' }}>
+                      <Text style={{ fontSize: 10, color: COLORS.textSecondary }}>Cash Inflow</Text>
+                      <Text style={{ fontSize: 13, fontWeight: '700', color: COLORS.emerald }}>
                         {formatInr(hubSummary.financialSummary.profitability?.totalOperatingCashInflow ?? totalReceived)}
                       </Text>
                     </View>
                     <View>
-                      <Text style={{ fontSize: 10, color: '#A69E92' }}>Expenses Paid</Text>
-                      <Text style={{ fontSize: 13, fontWeight: '700', color: COLORS.gold }}>
+                      <Text style={{ fontSize: 10, color: COLORS.textSecondary }}>Expenses Paid</Text>
+                      <Text style={{ fontSize: 13, fontWeight: '700', color: COLORS.amber }}>
                         {formatInr(hubSummary.financialSummary.expenses?.totalOperatingExpensesPaidCash ?? totalExpenses)}
                       </Text>
                     </View>
                     <View style={{ alignItems: 'flex-end' }}>
-                      <Text style={{ fontSize: 10, color: '#A69E92' }}>Pending Due</Text>
-                      <Text style={{ fontSize: 13, fontWeight: '700', color: '#FCA5A5' }}>
+                      <Text style={{ fontSize: 10, color: COLORS.textSecondary }}>Pending Due</Text>
+                      <Text style={{ fontSize: 13, fontWeight: '700', color: COLORS.rose }}>
                         {formatInr(hubSummary.billingSummary?.allDatesPendingBalanceDue ?? pendingBalanceDue)}
                       </Text>
                     </View>
@@ -2084,13 +2129,14 @@ export const FinanceGovernanceModulesScreen: React.FC<Props> = ({ moduleId }) =>
         onSelect={(id) => setCfgTab(id as any)}
         tabs={[
           { id: 'all', label: 'All Settings' },
-          { id: 'properties', label: 'Properties & Plan' },
+          { id: 'profile_setup', label: 'Profile Setup' },
           { id: 'tax', label: 'Tax Setup' },
           { id: 'payment_mode', label: 'Payment Mode' },
           { id: 'whatsapp', label: 'WhatsApp' },
           { id: 'shift', label: 'Shift Setup' },
           { id: 'coupons', label: 'Coupons' },
           { id: 'master', label: 'Master Setup' },
+          { id: 'properties', label: 'Properties & Plan' },
         ]}
       />
       <ScrollView
@@ -2171,18 +2217,34 @@ export const FinanceGovernanceModulesScreen: React.FC<Props> = ({ moduleId }) =>
           <View style={styles.card}>
             <Text style={styles.cardTitle}>
               {cfgTab === 'payment_mode'
-                ? 'Active Payment Modes & UPI'
+                ? 'Active Payment Modes, UPI QR & Bank Setup'
                 : cfgTab === 'shift'
                 ? 'Reception Shift & Check-In Timings'
                 : 'Master Setup & Daily Sales Email'}
             </Text>
             <Text style={styles.rowSub}>
               {cfgTab === 'payment_mode'
-                ? `Active Modes: Cash, UPI (${upiId}), Credit/Debit Card, Bank Transfer (NEFT/IMPS), Corporate Direct Bill.`
+                ? `Enabled modes synced from /admin: ${getPaymentChoices(hotelProfile, 'checkin').choices.map((c) => c.label).join(', ')}.`
                 : cfgTab === 'shift'
                 ? `Check-In: ${profCheckInTime} • Check-Out: ${profCheckOutTime} • Reception Shifts: Morning (8-4), Evening (2-10), Night (10-6).`
                 : `Invoice Prefix: ${profInvPrefix} • GRC Prefix: ${profGrcPrefix} • Water Bottle Rate: ₹${profWaterBottleRate} • Room GST: ${profRoomGstRate}% • Food GST: ${profFoodGstRate}%.`}
             </Text>
+            {cfgTab === 'payment_mode' && (
+              <View style={{ marginTop: 10, gap: 8 }}>
+                {getPaymentChoices(hotelProfile, 'checkin')
+                  .choices.filter((c) => ['UPI', 'Bank Transfer', 'Card', 'Online'].includes(c.value))
+                  .map((c) => (
+                    <PaymentModeDetailsCard
+                      key={c.value}
+                      hotel={hotelProfile}
+                      value={c.value}
+                      amount={0}
+                      variant="checkin"
+                      compact
+                    />
+                  ))}
+              </View>
+            )}
             {(cfgTab === 'master' || cfgTab === 'all') && (
               <TouchableOpacity
                 disabled={sendingDailyEmail}
@@ -2223,7 +2285,8 @@ export const FinanceGovernanceModulesScreen: React.FC<Props> = ({ moduleId }) =>
         )}
 
       {/* DirectStay SaaS Membership, Direct UPI Renewal & WhatsApp Support */}
-      <View style={[styles.card, { borderColor: COLORS.emerald }]}>
+      {(cfgTab === 'properties' || cfgTab === 'all') && (
+      <View style={[styles.card, { borderColor: COLORS.emeraldBorder }]}>
         <Text style={styles.cardTitle}>SaaS Membership &amp; Direct UPI Renewal</Text>
         <Text style={[styles.rowSub, { marginBottom: 8 }]}>
           Plan: {hotelProfile?.subscriptionPlan || 'Yearly'} • Valid Until:{' '}
@@ -2283,9 +2346,9 @@ export const FinanceGovernanceModulesScreen: React.FC<Props> = ({ moduleId }) =>
               note: `DirectStay ${chosenPlan.name} - ${hotelProfile?.name || session?.hotelId}`,
             })
           }
-          style={[styles.primaryBtn, { backgroundColor: '#16A34A', marginBottom: 8 }]}
+          style={[styles.primaryBtn, { backgroundColor: COLORS.emeraldSoft, borderColor: COLORS.emeraldBorder, marginBottom: 8 }]}
         >
-          <Text style={[styles.primaryBtnText, { color: '#FFFFFF' }]}>
+          <Text style={[styles.primaryBtnText, { color: COLORS.emerald }]}>
             Pay ₹{renewTotal.toLocaleString('en-IN')} via UPI App ({upiId})
           </Text>
         </TouchableOpacity>
@@ -2344,15 +2407,17 @@ export const FinanceGovernanceModulesScreen: React.FC<Props> = ({ moduleId }) =>
                 `Hello DirectStay Billing, I need renewal help for ${hotelProfile?.name || session?.hotelId} (${chosenPlan.name}).`
               )
             }
-            style={[styles.primaryBtn, { flex: 1, backgroundColor: '#059669' }]}
+            style={[styles.primaryBtn, { flex: 1, backgroundColor: COLORS.emeraldSoft, borderColor: COLORS.emeraldBorder }]}
           >
-            <Text style={[styles.primaryBtnText, { color: '#FFFFFF' }]}>WhatsApp Support</Text>
+            <Text style={[styles.primaryBtnText, { color: COLORS.emerald }]}>WhatsApp Support</Text>
           </TouchableOpacity>
         </View>
       </View>
+      )}
 
       {/* GST, Invoice Numbering, GRC & Water Bottle Rate Configuration */}
-      <View style={[styles.card, { borderColor: COLORS.gold }]}>
+      {(cfgTab === 'tax' || cfgTab === 'master' || cfgTab === 'all') && (
+      <View style={[styles.card, { borderColor: COLORS.goldBorder }]}>
         <Text style={styles.cardTitle}>GST, Invoice, GRC & Billing Rules</Text>
         <Text style={[styles.rowSub, { marginBottom: 10 }]}>
           Shared single-source billing rules across Web & Mobile. When "GST Invoice" is ticked at
@@ -2516,8 +2581,10 @@ export const FinanceGovernanceModulesScreen: React.FC<Props> = ({ moduleId }) =>
           style={styles.input}
         />
       </View>
+      )}
 
       {/* Hotel Profile & Standard Timings */}
+      {(cfgTab === 'profile_setup' || cfgTab === 'shift' || cfgTab === 'master' || cfgTab === 'all') && (
       <View style={styles.card}>
         <Text style={styles.cardTitle}>Hotel Profile & Property Settings</Text>
         <Text style={styles.label}>Hotel Name</Text>
@@ -2686,6 +2753,39 @@ export const FinanceGovernanceModulesScreen: React.FC<Props> = ({ moduleId }) =>
           <Text style={styles.primaryBtnText}>Save All Settings to Live Server</Text>
         </TouchableOpacity>
       </View>
+      )}
+      {cfgTab === 'tax' && (
+        <TouchableOpacity
+          onPress={async () => {
+            const roomGst = Number(profRoomGstRate) >= 0 ? Number(profRoomGstRate) : 5;
+            const foodGst = Number(profFoodGstRate) >= 0 ? Number(profFoodGstRate) : 5;
+            const wbRateVal = Number(profWaterBottleRate) >= 0 ? Number(profWaterBottleRate) : 20;
+            const cleanPrefix = (profInvPrefix.trim() || 'INV').replace(/[-/\s]+$/, '');
+            const cleanGrc = (profGrcPrefix.trim() || 'GRC').replace(/[-/\s]+$/, '');
+            const cleanSeq = Math.max(1, Math.floor(Number(profNextSeq) || 1001));
+            await updateHotelProfileSettings({
+              state: profPlaceOfSupply.trim(),
+              placeOfSupply: profPlaceOfSupply.trim(),
+              gstNumber: profGstin.trim(),
+              panNumber: profPan.trim(),
+              defaultGstRate: roomGst,
+              roomGstRate: roomGst,
+              foodGstRate: foodGst,
+              roomRateIncludesGst: profRoomIncludesGst,
+              taxOnAncillary: profTaxOnAncillary,
+              invoicePrefix: cleanPrefix,
+              nextInvoiceSequence: cleanSeq,
+              startingInvoiceNumber: cleanSeq,
+              grcPrefix: cleanGrc,
+              waterBottleRate: wbRateVal,
+            });
+            Alert.alert('Tax & Billing Saved', `Room GST ${roomGst}%, Food GST ${foodGst}%, Next Invoice ${formatInvoiceNumber(cleanPrefix, cleanSeq)} synced live!`);
+          }}
+          style={styles.primaryBtn}
+        >
+          <Text style={styles.primaryBtnText}>Save Tax &amp; Billing Rules</Text>
+        </TouchableOpacity>
+      )}
     </ScrollView>
     </View>
   );

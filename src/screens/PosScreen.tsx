@@ -1285,7 +1285,7 @@ export const PosScreen: React.FC<PosScreenProps> = ({ roomServiceTarget }) => {
             </View>
           </View>
           <TouchableOpacity onPress={refreshLiveState} style={styles.syncChip}>
-            <RefreshCw size={13} color={COLORS.goldBright} />
+            <RefreshCw size={13} color={COLORS.goldDark} />
             <Text style={styles.syncChipText}>{syncing ? 'Syncing' : 'Sync'}</Text>
           </TouchableOpacity>
         </View>
@@ -1301,7 +1301,7 @@ export const PosScreen: React.FC<PosScreenProps> = ({ roomServiceTarget }) => {
           </TouchableOpacity>
           <TouchableOpacity onPress={() => setActiveTab('reports')} style={styles.headerMetricBox}>
             <Text style={styles.hmLabel}>Today Sales</Text>
-            <Text style={[styles.hmVal, { color: COLORS.goldBright }]}>{formatMoney(todaySalesTotal)}</Text>
+            <Text style={[styles.hmVal, { color: COLORS.goldDark }]}>{formatMoney(todaySalesTotal)}</Text>
           </TouchableOpacity>
         </View>
       </View>
@@ -1395,7 +1395,7 @@ export const PosScreen: React.FC<PosScreenProps> = ({ roomServiceTarget }) => {
                             <Text
                               style={[
                                 styles.tablePickText,
-                                active && { color: COLORS.goldBright },
+                                active && { color: COLORS.activePillText },
                               ]}
                             >
                               {tbl.tableNumber} ({tbl.capacity}P){hasOpen ? ' • Busy' : ''}
@@ -2882,7 +2882,7 @@ export const PosScreen: React.FC<PosScreenProps> = ({ roomServiceTarget }) => {
                 }
                 style={styles.actBtnDark}
               >
-                <Printer size={13} color={COLORS.goldBright} />
+                <Printer size={13} color={COLORS.activePillText} />
                 <Text style={styles.actBtnGoldText}>Print Standee</Text>
               </TouchableOpacity>
               <TouchableOpacity
@@ -3377,9 +3377,9 @@ export const PosScreen: React.FC<PosScreenProps> = ({ roomServiceTarget }) => {
             />
             <TouchableOpacity
               onPress={handleConfirmVoid}
-              style={[styles.primaryDarkBtn, { backgroundColor: COLORS.rose }]}
+              style={[styles.primaryDarkBtn, { backgroundColor: COLORS.roseSoft, borderColor: COLORS.roseBorder }]}
             >
-              <Text style={[styles.primaryDarkBtnText, { color: '#FFFFFF' }]}>Confirm Void Order</Text>
+              <Text style={[styles.primaryDarkBtnText, { color: COLORS.rose }]}>Confirm Void Order</Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -3448,18 +3448,20 @@ export const PosScreen: React.FC<PosScreenProps> = ({ roomServiceTarget }) => {
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: COLORS.bg },
   posHeader: {
-    backgroundColor: COLORS.espresso,
+    backgroundColor: '#FFFFFF',
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.border,
     paddingHorizontal: 12,
     paddingVertical: 10,
     gap: 8,
   },
   posHeaderTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
-  posTitle: { color: '#FFFFFF', fontSize: 15, fontWeight: '900' },
+  posTitle: { color: COLORS.textPrimary, fontSize: 15, fontWeight: '800' },
   facilityRow: { flexDirection: 'row', gap: 6, marginTop: 4 },
   facPill: { paddingHorizontal: 7, paddingVertical: 2, borderRadius: 6 },
-  facPillOn: { backgroundColor: 'rgba(16,185,129,0.22)' },
-  facPillOff: { backgroundColor: 'rgba(148,163,184,0.22)' },
-  facPillText: { color: '#F5F0E8', fontSize: 10, fontWeight: '700' },
+  facPillOn: { backgroundColor: COLORS.emeraldSoft, borderWidth: 1, borderColor: COLORS.emeraldBorder },
+  facPillOff: { backgroundColor: COLORS.neutralSoft, borderWidth: 1, borderColor: COLORS.neutralBorder },
+  facPillText: { color: COLORS.emerald, fontSize: 10, fontWeight: '700' },
   syncChip: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -3467,23 +3469,23 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 6,
     borderRadius: 9,
-    backgroundColor: COLORS.espressoLight,
+    backgroundColor: COLORS.cream,
     borderWidth: 1,
-    borderColor: COLORS.espressoBorder,
+    borderColor: COLORS.goldBorder,
   },
-  syncChipText: { color: COLORS.goldBright, fontSize: 11, fontWeight: '800' },
+  syncChipText: { color: COLORS.goldDark, fontSize: 11, fontWeight: '800' },
   headerMetricsRow: { flexDirection: 'row', gap: 8 },
   headerMetricBox: {
     flex: 1,
-    backgroundColor: COLORS.espressoLight,
+    backgroundColor: COLORS.surfaceWarm,
     borderRadius: 10,
     paddingVertical: 6,
     paddingHorizontal: 8,
     borderWidth: 1,
-    borderColor: COLORS.espressoBorder,
+    borderColor: COLORS.border,
   },
-  hmLabel: { color: '#B8ABA0', fontSize: 9.5, fontWeight: '700', textTransform: 'uppercase' },
-  hmVal: { color: '#FFFFFF', fontSize: 13.5, fontWeight: '900', marginTop: 1 },
+  hmLabel: { color: COLORS.textSecondary, fontSize: 9.5, fontWeight: '700', textTransform: 'uppercase' },
+  hmVal: { color: COLORS.textPrimary, fontSize: 13.5, fontWeight: '800', marginTop: 1 },
 
   body: { flex: 1 },
   bodyContent: { padding: 12, paddingBottom: 28, gap: 12 },
@@ -3559,9 +3561,9 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   modeBtn: { flex: 1, paddingVertical: 8, borderRadius: 9, alignItems: 'center' },
-  modeBtnActive: { backgroundColor: COLORS.espresso },
-  modeBtnText: { fontSize: 11.5, fontWeight: '800', color: COLORS.textSecondary },
-  modeBtnTextActive: { color: COLORS.goldBright },
+  modeBtnActive: { backgroundColor: COLORS.activePillBg, borderWidth: 1, borderColor: COLORS.activePillBorder },
+  modeBtnText: { fontSize: 11.5, fontWeight: '700', color: COLORS.textSecondary },
+  modeBtnTextActive: { color: COLORS.activePillText, fontWeight: '800' },
 
   tablePickChip: {
     paddingHorizontal: 10,
@@ -3572,8 +3574,8 @@ const styles = StyleSheet.create({
     borderColor: COLORS.border,
   },
   tablePickOccupied: { backgroundColor: COLORS.roseSoft, borderColor: COLORS.roseBorder },
-  tablePickActive: { backgroundColor: COLORS.espresso, borderColor: COLORS.espresso },
-  tablePickText: { fontSize: 11.5, fontWeight: '800', color: COLORS.textPrimary },
+  tablePickActive: { backgroundColor: COLORS.activePillBg, borderColor: COLORS.activePillBorder },
+  tablePickText: { fontSize: 11.5, fontWeight: '700', color: COLORS.textPrimary },
 
   searchWrap: {
     flexDirection: 'row',
@@ -3595,9 +3597,9 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: COLORS.border,
   },
-  filterChipActive: { backgroundColor: COLORS.espresso, borderColor: COLORS.espresso },
-  filterChipText: { fontSize: 11, fontWeight: '800', color: COLORS.textSecondary },
-  filterChipTextActive: { color: COLORS.goldBright },
+  filterChipActive: { backgroundColor: COLORS.activePillBg, borderColor: COLORS.activePillBorder },
+  filterChipText: { fontSize: 11, fontWeight: '700', color: COLORS.textSecondary },
+  filterChipTextActive: { color: COLORS.activePillText, fontWeight: '800' },
   subChip: {
     paddingHorizontal: 9,
     paddingVertical: 5,
@@ -3643,12 +3645,14 @@ const styles = StyleSheet.create({
   },
   vegInnerDot: { width: 6, height: 6, borderRadius: 3 },
   qtyBadge: {
-    backgroundColor: COLORS.espresso,
+    backgroundColor: COLORS.activePillBg,
+    borderWidth: 1,
+    borderColor: COLORS.activePillBorder,
     paddingHorizontal: 6,
     paddingVertical: 1,
     borderRadius: 6,
   },
-  qtyBadgeText: { color: COLORS.goldBright, fontSize: 10, fontWeight: '900' },
+  qtyBadgeText: { color: COLORS.activePillText, fontSize: 10, fontWeight: '800' },
   menuItemName: { fontSize: 12.5, fontWeight: '800', color: COLORS.textPrimary },
   menuItemMeta: { fontSize: 10, color: COLORS.textMuted, fontWeight: '600' },
   menuItemPrice: { fontSize: 13.5, fontWeight: '900', color: COLORS.espresso },
@@ -3727,9 +3731,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     paddingVertical: 6,
     borderRadius: 8,
-    backgroundColor: COLORS.espresso,
+    backgroundColor: COLORS.activePillBg,
+    borderWidth: 1,
+    borderColor: COLORS.activePillBorder,
   },
-  discTypeText: { color: COLORS.goldBright, fontSize: 10.5, fontWeight: '800' },
+  discTypeText: { color: COLORS.activePillText, fontSize: 10.5, fontWeight: '800' },
   discInput: {
     width: 64,
     borderWidth: 1,
@@ -3789,18 +3795,18 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingVertical: 11,
     borderRadius: 11,
-    backgroundColor: COLORS.espresso,
+    backgroundColor: COLORS.gold,
   },
-  settleBtnText: { fontSize: 12.5, fontWeight: '900', color: COLORS.goldBright },
+  settleBtnText: { fontSize: 12.5, fontWeight: '800', color: COLORS.espresso },
   clearLink: { fontSize: 11.5, fontWeight: '800', color: COLORS.rose },
   primaryDarkBtn: {
-    backgroundColor: COLORS.espresso,
+    backgroundColor: COLORS.gold,
     paddingVertical: 11,
     borderRadius: 11,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  primaryDarkBtnText: { color: COLORS.goldBright, fontSize: 12.5, fontWeight: '900' },
+  primaryDarkBtnText: { color: COLORS.espresso, fontSize: 12.5, fontWeight: '800' },
 
   orderCard: {
     backgroundColor: COLORS.surfaceWarm,
@@ -3852,22 +3858,26 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    backgroundColor: COLORS.espresso,
+    backgroundColor: COLORS.activePillBg,
+    borderWidth: 1,
+    borderColor: COLORS.activePillBorder,
     paddingHorizontal: 10,
     paddingVertical: 7,
     borderRadius: 8,
   },
-  actBtnGoldText: { color: COLORS.goldBright, fontSize: 11, fontWeight: '800' },
+  actBtnGoldText: { color: COLORS.activePillText, fontSize: 11, fontWeight: '800' },
   actBtnEmerald: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    backgroundColor: COLORS.emerald,
+    backgroundColor: COLORS.emeraldSoft,
+    borderWidth: 1,
+    borderColor: COLORS.emeraldBorder,
     paddingHorizontal: 10,
     paddingVertical: 7,
     borderRadius: 8,
   },
-  actBtnWhiteText: { color: '#FFFFFF', fontSize: 11, fontWeight: '800' },
+  actBtnWhiteText: { color: COLORS.emerald, fontSize: 11, fontWeight: '800' },
   actBtnOutline: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -3909,13 +3919,13 @@ const styles = StyleSheet.create({
   qrBrand: { fontSize: 16, fontWeight: '900', color: COLORS.textPrimary },
   qrSub: { fontSize: 11, fontWeight: '800', color: COLORS.goldDark, textTransform: 'uppercase' },
   qrTableTag: {
-    backgroundColor: COLORS.espresso,
-    color: COLORS.goldBright,
+    backgroundColor: COLORS.activePillBg,
+    color: COLORS.activePillText,
     paddingHorizontal: 10,
     paddingVertical: 3,
     borderRadius: 8,
     fontSize: 12,
-    fontWeight: '900',
+    fontWeight: '800',
   },
   qrImage: { width: 200, height: 200, marginVertical: 8, borderRadius: 10, backgroundColor: '#FFFFFF' },
   qrUrlText: { fontSize: 10.5, color: COLORS.textMuted, textAlign: 'center' },

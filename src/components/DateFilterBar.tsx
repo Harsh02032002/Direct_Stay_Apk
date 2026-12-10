@@ -221,8 +221,8 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   chipActive: {
-    backgroundColor: COLORS.espresso,
-    borderColor: COLORS.espresso,
+    backgroundColor: COLORS.activePillBg,
+    borderColor: COLORS.activePillBorder,
   },
   chipText: {
     fontSize: 11.5,
@@ -230,7 +230,7 @@ const styles = StyleSheet.create({
     color: COLORS.textSecondary,
   },
   chipTextActive: {
-    color: '#FFFFFF',
-    fontWeight: '600',
+    color: COLORS.activePillText,
+    fontWeight: '700',
   },
 });

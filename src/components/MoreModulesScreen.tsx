@@ -196,8 +196,8 @@ export const MoreModulesScreen: React.FC<MoreModulesScreenProps> = ({
             <Building2 size={17} color={COLORS.goldDark} strokeWidth={1.8} />
           </View>
           <View style={{ flex: 1 }}>
-            <Text style={styles.utilTitle}>Switch or request hotel</Text>
-            <Text style={styles.utilSub}>Manage multi-property workspaces</Text>
+            <Text style={styles.utilTitle}>Properties, Settings &amp; Administration</Text>
+            <Text style={styles.utilSub}>Switch hotel + all 12 /admin Settings &amp; Administration sub-modules</Text>
           </View>
         </TouchableOpacity>
         <View style={styles.divider} />

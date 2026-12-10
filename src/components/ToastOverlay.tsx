@@ -30,37 +30,37 @@ export const ToastOverlay: React.FC = () => {
 
         const palette = isSuccess
           ? {
-              bg: '#102A1E',
-              border: '#2E8B57',
-              bar: '#34D399',
-              iconBg: 'rgba(46,139,87,0.22)',
-              accent: '#6EE7A8',
+              bg: '#F4FBF7',
+              border: '#BFE0CD',
+              bar: '#3A9465',
+              iconBg: '#E3F3EA',
+              accent: '#27724B',
               label: t.title || 'SUCCESS',
             }
           : isError
           ? {
-              bg: '#2E1114',
-              border: '#C0392B',
-              bar: '#F87171',
-              iconBg: 'rgba(192,57,43,0.25)',
-              accent: '#FCA5A5',
+              bg: '#FEF6F5',
+              border: '#F0C7C2',
+              bar: '#C95448',
+              iconBg: '#FCE8E5',
+              accent: '#A9382D',
               label: t.title || 'ACTION BLOCKED',
             }
           : isWarning
           ? {
-              bg: '#2B1F0B',
-              border: '#D4A84B',
-              bar: '#FBBF24',
-              iconBg: 'rgba(212,168,75,0.22)',
-              accent: '#FDE68A',
+              bg: '#FEFBF3',
+              border: '#EAD7AB',
+              bar: '#CE9733',
+              iconBg: '#F9EED4',
+              accent: '#9A6C18',
               label: t.title || 'ATTENTION',
             }
           : {
-              bg: COLORS.espresso,
-              border: '#4A3F32',
-              bar: COLORS.gold,
-              iconBg: 'rgba(212,168,75,0.18)',
-              accent: COLORS.gold,
+              bg: '#FFFFFF',
+              border: '#E5DAC3',
+              bar: '#CFA64F',
+              iconBg: '#FBF4E3',
+              accent: '#8F6519',
               label: t.title || 'DIRECTSTAY',
             };
 
@@ -102,7 +102,7 @@ export const ToastOverlay: React.FC = () => {
                 hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
                 style={styles.closeBtn}
               >
-                <X size={15} color="#D8D2C8" />
+                <X size={15} color={COLORS.textSecondary} />
               </TouchableOpacity>
             </View>
           </View>
@@ -166,12 +166,12 @@ const styles = StyleSheet.create({
   brandTag: {
     fontSize: 9.5,
     fontWeight: '600',
-    color: 'rgba(255,255,255,0.45)',
+    color: COLORS.textMuted,
   },
   message: {
     fontSize: 12.5,
-    fontWeight: '500',
-    color: '#FBF7EE',
+    fontWeight: '600',
+    color: COLORS.textPrimary,
     lineHeight: 18,
   },
   closeBtn: {
@@ -180,6 +180,6 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(255,255,255,0.08)',
+    backgroundColor: 'rgba(36,32,27,0.06)',
   },
 });

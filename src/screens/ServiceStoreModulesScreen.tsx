@@ -239,10 +239,10 @@ export const ServiceStoreModulesScreen: React.FC<Props> = ({ moduleId }) => {
                       </View>
                       <TouchableOpacity
                         onPress={() => updateRoomStatusOrRate(rm.id, 'Available')}
-                        style={[styles.smallBtn, { backgroundColor: COLORS.emerald }]}
+                        style={[styles.smallBtn, { backgroundColor: COLORS.emeraldSoft, borderWidth: 1, borderColor: COLORS.emeraldBorder }]}
                       >
-                        <CheckCircle2 size={13} color="#FFF" />
-                        <Text style={styles.smallBtnText}>Mark Clean</Text>
+                        <CheckCircle2 size={13} color={COLORS.emerald} />
+                        <Text style={[styles.smallBtnText, { color: COLORS.emerald }]}>Mark Clean</Text>
                       </TouchableOpacity>
                     </View>
                   ))}
@@ -300,9 +300,9 @@ export const ServiceStoreModulesScreen: React.FC<Props> = ({ moduleId }) => {
                           onPress={() =>
                             markHousekeepingTaskStatus(log.id, 'Completed', log.roomNumber)
                           }
-                          style={[styles.smallBtn, { backgroundColor: COLORS.emerald }]}
+                          style={[styles.smallBtn, { backgroundColor: COLORS.emeraldSoft, borderWidth: 1, borderColor: COLORS.emeraldBorder }]}
                         >
-                          <Text style={styles.smallBtnText}>Done</Text>
+                          <Text style={[styles.smallBtnText, { color: COLORS.emerald }]}>Done</Text>
                         </TouchableOpacity>
                       )}
                     </View>
@@ -777,14 +777,14 @@ export const ServiceStoreModulesScreen: React.FC<Props> = ({ moduleId }) => {
                             style={[
                               styles.toggleBtn,
                               { paddingHorizontal: 10, paddingVertical: 6 },
-                              isSel && { backgroundColor: COLORS.goldDark },
+                              isSel && { backgroundColor: COLORS.activePillBg, borderColor: COLORS.activePillBorder },
                             ]}
                           >
                             <Text
                               style={[
                                 styles.toggleBtnText,
                                 { fontSize: 11 },
-                                isSel && { color: '#FFFFFF' },
+                                isSel && { color: COLORS.activePillText },
                               ]}
                             >
                               {subName}
@@ -878,9 +878,9 @@ export const ServiceStoreModulesScreen: React.FC<Props> = ({ moduleId }) => {
                         </View>
                         <TouchableOpacity
                           onPress={() => updatePosOrderStatus(ord.id, nextStatus)}
-                          style={[styles.smallBtn, { backgroundColor: COLORS.emerald }]}
+                          style={[styles.smallBtn, { backgroundColor: COLORS.emeraldSoft, borderWidth: 1, borderColor: COLORS.emeraldBorder }]}
                         >
-                          <Text style={styles.smallBtnText}>Mark {nextStatus} →</Text>
+                          <Text style={[styles.smallBtnText, { color: COLORS.emerald }]}>Mark {nextStatus} →</Text>
                         </TouchableOpacity>
                       </View>
                     );

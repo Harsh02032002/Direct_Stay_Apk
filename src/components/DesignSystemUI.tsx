@@ -64,7 +64,7 @@ export const InitialsAvatar: React.FC<{
 }> = ({ initials, tone = 'cream', size = 38, unreadDot = false }) => {
   const palette =
     tone === 'dark'
-      ? { bg: COLORS.espresso, fg: COLORS.gold }
+      ? { bg: '#F2E7CF', fg: COLORS.goldDark }
       : tone === 'success'
       ? { bg: COLORS.emeraldSoft, fg: COLORS.emerald }
       : tone === 'danger'
@@ -387,12 +387,14 @@ const dsStyles = StyleSheet.create({
     width: 36,
     height: 36,
     borderRadius: 10,
-    backgroundColor: COLORS.espresso,
+    backgroundColor: COLORS.activePillBg,
+    borderWidth: 1,
+    borderColor: COLORS.goldBorder,
     alignItems: 'center',
     justifyContent: 'center',
   },
   dLogoText: {
-    color: COLORS.gold,
+    color: COLORS.goldDark,
     fontSize: 17,
     fontWeight: '800',
   },
@@ -491,8 +493,8 @@ const dsStyles = StyleSheet.create({
     gap: 5,
   },
   dateChipActive: {
-    backgroundColor: COLORS.espresso,
-    borderColor: COLORS.espresso,
+    backgroundColor: COLORS.activePillBg,
+    borderColor: COLORS.activePillBorder,
   },
   dateChipText: {
     fontSize: 11.5,
@@ -500,8 +502,8 @@ const dsStyles = StyleSheet.create({
     color: COLORS.textSecondary,
   },
   dateChipTextActive: {
-    color: '#FFFFFF',
-    fontWeight: '600',
+    color: COLORS.activePillText,
+    fontWeight: '700',
   },
   kpiTrack: {
     paddingHorizontal: 16,

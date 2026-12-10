@@ -11,9 +11,28 @@ import {
   Alert,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ArrowLeft, ChevronRight, Plus, X } from 'lucide-react-native';
+import {
+  ArrowLeft,
+  Building2,
+  ChevronRight,
+  Clock,
+  CreditCard,
+  KeyRound,
+  Layers,
+  MessageCircle,
+  Percent,
+  Plus,
+  Settings,
+  ShieldCheck,
+  Sliders,
+  Tag,
+  UserCog,
+  Users,
+  X,
+} from 'lucide-react-native';
 import { COLORS, RADII } from '../theme/colors';
 import { usePms } from '../context/PmsContext';
+import { AdminModuleId } from '../types/pms';
 import {
   fetchMyPropertiesApi,
   ManagedPropertySummary,
@@ -26,9 +45,41 @@ import { toast } from '../utils/toast';
 interface PropertySwitchModalProps {
   visible: boolean;
   onClose: () => void;
+  onNavigateModule?: (mod: AdminModuleId, subTab?: string) => void;
 }
 
-export const PropertySwitchModal: React.FC<PropertySwitchModalProps> = ({ visible, onClose }) => {
+interface QuickAdminNavItem {
+  id: string;
+  label: string;
+  sub: string;
+  module: AdminModuleId;
+  subTab?: string;
+  Icon: any;
+}
+
+const SETTINGS_SUBMODULES: QuickAdminNavItem[] = [
+  { id: 'cfg-tax', label: 'Tax Setup', sub: 'Room & F&B GST %, GSTIN, PAN, Invoice prefix', module: 'profile', subTab: 'tax', Icon: Percent },
+  { id: 'cfg-pay', label: 'Payment Mode', sub: 'Cash, UPI QR, Bank, Card EDC & Gateway', module: 'profile', subTab: 'payment_mode', Icon: CreditCard },
+  { id: 'cfg-wa', label: 'WhatsApp', sub: 'WhatsApp automation & booking templates', module: 'profile', subTab: 'whatsapp', Icon: MessageCircle },
+  { id: 'cfg-dept', label: 'Department Setup', sub: 'Staff departments, directory & roles', module: 'staff', subTab: 'staff', Icon: Users },
+  { id: 'cfg-shift', label: 'Shift Setup', sub: 'Check-in/out timings, shifts & early/late rules', module: 'profile', subTab: 'shift', Icon: Clock },
+  { id: 'cfg-coupons', label: 'Coupons', sub: 'Promo codes & direct booking discounts', module: 'profile', subTab: 'coupons', Icon: Tag },
+  { id: 'cfg-master', label: 'Master Setup', sub: 'GRC prefix, water rate & daily sales email', module: 'profile', subTab: 'master', Icon: Sliders },
+];
+
+const ADMINISTRATION_SUBMODULES: QuickAdminNavItem[] = [
+  { id: 'adm-props', label: 'Properties & Plan', sub: 'Multi-property workspaces & SaaS UPI renewal', module: 'profile', subTab: 'properties', Icon: Building2 },
+  { id: 'adm-floor', label: 'Building & Floor', sub: 'Floors, wings & room category layout', module: 'rooms', subTab: 'buildingFloor', Icon: Layers },
+  { id: 'adm-users', label: 'Users', sub: 'Admin & staff login credentials access', module: 'userList', Icon: KeyRound },
+  { id: 'adm-audit', label: 'Audit Logs', sub: 'Owner security trail & activity history', module: 'auditLogs', Icon: ShieldCheck },
+  { id: 'adm-profile', label: 'Profile Setup', sub: 'Hotel name, phone, email & full address', module: 'profile', subTab: 'profile_setup', Icon: UserCog },
+];
+
+export const PropertySwitchModal: React.FC<PropertySwitchModalProps> = ({
+  visible,
+  onClose,
+  onNavigateModule,
+}) => {
   const insets = useSafeAreaInsets();
   const { session, hotelProfile, setAuthenticatedSession, logout } = usePms();
 
@@ -259,6 +310,86 @@ export const PropertySwitchModal: React.FC<PropertySwitchModalProps> = ({ visibl
                 </TouchableOpacity>
               ) : null}
 
+              {/* Settings & Configuration — All 7 /admin Sub-Modules */}
+              {onNavigateModule ? (
+                <>
+                  <View style={styles.sectionCard}>
+                    <View style={styles.sectionHead}>
+                      <View style={styles.sectionIconBox}>
+                        <Settings size={15} color={COLORS.goldDark} />
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.sectionTitle}>Settings &amp; Configuration</Text>
+                        <Text style={styles.sectionSub}>All 7 /admin setup modules</Text>
+                      </View>
+                    </View>
+                    {SETTINGS_SUBMODULES.map((item, idx) => {
+                      const IconComp = item.Icon;
+                      return (
+                        <TouchableOpacity
+                          key={item.id}
+                          activeOpacity={0.78}
+                          onPress={() => {
+                            onClose();
+                            onNavigateModule(item.module, item.subTab);
+                          }}
+                          style={[styles.subRow, idx === 0 && { borderTopWidth: 0 }]}
+                        >
+                          <View style={styles.subIconWrap}>
+                            <IconComp size={15} color={COLORS.goldDark} strokeWidth={1.85} />
+                          </View>
+                          <View style={{ flex: 1, minWidth: 0 }}>
+                            <Text style={styles.subTitle}>{item.label}</Text>
+                            <Text style={styles.subDesc} numberOfLines={1}>
+                              {item.sub}
+                            </Text>
+                          </View>
+                          <ChevronRight size={16} color={COLORS.textMuted} />
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+
+                  {/* Administration — All 5 /admin Sub-Modules */}
+                  <View style={styles.sectionCard}>
+                    <View style={styles.sectionHead}>
+                      <View style={styles.sectionIconBox}>
+                        <ShieldCheck size={15} color={COLORS.goldDark} />
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.sectionTitle}>Administration</Text>
+                        <Text style={styles.sectionSub}>All 5 /admin governance &amp; property modules</Text>
+                      </View>
+                    </View>
+                    {ADMINISTRATION_SUBMODULES.map((item, idx) => {
+                      const IconComp = item.Icon;
+                      return (
+                        <TouchableOpacity
+                          key={item.id}
+                          activeOpacity={0.78}
+                          onPress={() => {
+                            onClose();
+                            onNavigateModule(item.module, item.subTab);
+                          }}
+                          style={[styles.subRow, idx === 0 && { borderTopWidth: 0 }]}
+                        >
+                          <View style={styles.subIconWrap}>
+                            <IconComp size={15} color={COLORS.goldDark} strokeWidth={1.85} />
+                          </View>
+                          <View style={{ flex: 1, minWidth: 0 }}>
+                            <Text style={styles.subTitle}>{item.label}</Text>
+                            <Text style={styles.subDesc} numberOfLines={1}>
+                              {item.sub}
+                            </Text>
+                          </View>
+                          <ChevronRight size={16} color={COLORS.textMuted} />
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+                </>
+              ) : null}
+
               <TouchableOpacity
                 onPress={() => {
                   onClose();
@@ -381,12 +512,14 @@ const styles = StyleSheet.create({
     width: 36,
     height: 36,
     borderRadius: 10,
-    backgroundColor: COLORS.espresso,
+    backgroundColor: COLORS.activePillBg,
+    borderWidth: 1,
+    borderColor: COLORS.goldBorder,
     alignItems: 'center',
     justifyContent: 'center',
   },
   dLogoText: {
-    color: COLORS.gold,
+    color: COLORS.goldDark,
     fontSize: 17,
     fontWeight: '800',
   },
@@ -503,6 +636,71 @@ const styles = StyleSheet.create({
   signOutLink: {
     fontSize: 12,
     color: COLORS.textSecondary,
+  },
+  sectionCard: {
+    backgroundColor: COLORS.card,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: RADII.card,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    marginTop: 4,
+  },
+  sectionHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingBottom: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.divider,
+  },
+  sectionIconBox: {
+    width: 32,
+    height: 32,
+    borderRadius: 9,
+    backgroundColor: COLORS.goldSoft,
+    borderWidth: 1,
+    borderColor: COLORS.goldBorder,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  sectionTitle: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: COLORS.textPrimary,
+  },
+  sectionSub: {
+    fontSize: 11,
+    color: COLORS.textSecondary,
+    marginTop: 1,
+  },
+  subRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingVertical: 10,
+    borderTopWidth: 1,
+    borderTopColor: COLORS.divider,
+  },
+  subIconWrap: {
+    width: 32,
+    height: 32,
+    borderRadius: 9,
+    backgroundColor: COLORS.surfaceWarm,
+    borderWidth: 1,
+    borderColor: COLORS.borderLight,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  subTitle: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: COLORS.textPrimary,
+  },
+  subDesc: {
+    fontSize: 11,
+    color: COLORS.textSecondary,
+    marginTop: 1,
   },
   formCard: {
     backgroundColor: COLORS.card,

@@ -86,6 +86,8 @@ const AdminMobileShell: React.FC = () => {
   const [frontSubMode, setFrontSubMode] = useState<FrontSubMode>('checkin');
   const [frontPrefill, setFrontPrefill] = useState<FrontDeskPrefill | undefined>(undefined);
   const [frontNavTick, setFrontNavTick] = useState(0);
+  const [moduleSubTab, setModuleSubTab] = useState<string | undefined>(undefined);
+  const [moduleNavTick, setModuleNavTick] = useState(0);
   const [posTarget, setPosTarget] = useState<PosRoomServiceTarget | undefined>(undefined);
   const [reportTarget, setReportTarget] = useState<ReportViewId | null>(null);
   const [reportNavTick, setReportNavTick] = useState(0);
@@ -106,13 +108,18 @@ const AdminMobileShell: React.FC = () => {
 
   const navigateModule = (
     mod: AdminModuleId,
-    nextFrontSub?: FrontSubMode,
+    nextSub?: FrontSubMode | string,
     prefill?: FrontDeskPrefill
   ) => {
     if (mod === 'frontDesk') {
-      if (nextFrontSub) setFrontSubMode(nextFrontSub);
+      if (nextSub) setFrontSubMode(nextSub as FrontSubMode);
       if (prefill) setFrontPrefill(prefill);
       setFrontNavTick((t) => t + 1);
+    } else if (nextSub) {
+      setModuleSubTab(String(nextSub));
+      setModuleNavTick((t) => t + 1);
+    } else {
+      setModuleSubTab(undefined);
     }
     if (mod === 'reports') {
       setReportTarget(null);
@@ -258,7 +265,9 @@ const AdminMobileShell: React.FC = () => {
             prefillBooking={frontPrefill}
           />
         )}
-        {activeModule === 'rooms' && <RoomsScreen />}
+        {activeModule === 'rooms' && (
+          <RoomsScreen initialSubTab={moduleSubTab} initialNavTick={moduleNavTick} />
+        )}
         {activeModule === 'invoice' && <InvoicesScreen />}
         {activeModule === 'pos' && <PosScreen roomServiceTarget={posTarget} />}
         {activeModule === 'reports' && (
@@ -279,7 +288,11 @@ const AdminMobileShell: React.FC = () => {
           activeModule === 'auditLogs' ||
           activeModule === 'notifications' ||
           activeModule === 'profile') && (
-          <FinanceGovernanceModulesScreen moduleId={activeModule} />
+          <FinanceGovernanceModulesScreen
+            moduleId={activeModule}
+            initialSubTab={moduleSubTab}
+            initialNavTick={moduleNavTick}
+          />
         )}
       </KeyboardAvoidingView>
 
@@ -294,10 +307,11 @@ const AdminMobileShell: React.FC = () => {
         alertCount={totalBellAlerts}
       />
 
-      {/* Live Multi-Property Switcher & New Property Request Modal (004 & 005) */}
+      {/* Live Multi-Property Switcher, Settings & Administration Hub (004 & 005) */}
       <PropertySwitchModal
         visible={propertyModalOpen}
         onClose={() => setPropertyModalOpen(false)}
+        onNavigateModule={(mod, sub) => navigateModule(mod, sub)}
       />
 
       {/* Global Search Modal (011) */}
@@ -334,12 +348,14 @@ const styles = StyleSheet.create({
     width: 72,
     height: 72,
     borderRadius: 20,
-    backgroundColor: COLORS.espresso,
+    backgroundColor: COLORS.activePillBg,
+    borderWidth: 1.5,
+    borderColor: COLORS.goldBorder,
     alignItems: 'center',
     justifyContent: 'center',
   },
   splashLogoText: {
-    color: COLORS.gold,
+    color: COLORS.goldDark,
     fontSize: 34,
     fontWeight: '800',
   },
