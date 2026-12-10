@@ -75,6 +75,7 @@ import {
 } from '../components/CheckoutClearanceModal';
 import { toast } from '../utils/toast';
 import { excludeSettledFoodOrders } from '../utils/settledFood';
+import { PaymentModeDetailsCard, getPaymentChoices } from '../components/PaymentModeDetailsCard';
 
 import { addDaysIst, getTodayIst, getTomorrowIst } from '../utils/reportingDates';
 
@@ -162,6 +163,7 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
 
   const billSettings = normalizeBillSettings(hotelProfile);
   const defaultGst = billSettings.roomGstRate;
+  const { choices: payChoices } = getPaymentChoices(hotelProfile, 'checkin');
 
   const todayStr = getTodayIst();
   const tomorrowStr = getTomorrowIst();
@@ -2432,8 +2434,8 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
                 <View style={{ gap: 8, marginBottom: 10, padding: 10, borderRadius: 12, backgroundColor: '#FAF7F2', borderWidth: 1, borderColor: COLORS.goldBorder }}>
                   {checkInSplitRows.map((row) => (
                     <View key={row.id} style={{ gap: 6, backgroundColor: '#FFFFFF', padding: 8, borderRadius: 10, borderWidth: 1, borderColor: COLORS.border }}>
-                      <View style={{ flexDirection: 'row', gap: 5 }}>
-                        {(['Cash', 'UPI', 'Card', 'Bank Transfer'] as const).map((pm) => {
+                      <View style={{ flexDirection: 'row', gap: 5, flexWrap: 'wrap' }}>
+                        {payChoices.map(({ value: pm, label: pmLabel }) => {
                           const active = row.method === pm;
                           return (
                             <TouchableOpacity
@@ -2445,12 +2447,12 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
                               }
                               style={[
                                 styles.bulkToggleBtn,
-                                { flex: 1, alignItems: 'center', paddingVertical: 6 },
+                                { flexGrow: 1, alignItems: 'center', paddingVertical: 6 },
                                 active && { backgroundColor: COLORS.espresso, borderColor: COLORS.espresso },
                               ]}
                             >
                               <Text style={[styles.bulkToggleText, { fontSize: 10.5 }, active && { color: COLORS.gold, fontWeight: '800' }]}>
-                                {pm === 'Bank Transfer' ? 'Bank' : pm}
+                                {pmLabel}
                               </Text>
                             </TouchableOpacity>
                           );
@@ -2489,6 +2491,14 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
                           </TouchableOpacity>
                         ) : null}
                       </View>
+                      {(row.method === 'UPI' || row.method === 'Bank Transfer') && Number(row.amount) > 0 ? (
+                        <PaymentModeDetailsCard
+                          hotel={hotelProfile}
+                          value={row.method}
+                          amount={Number(row.amount) || 0}
+                          compact
+                        />
+                      ) : null}
                     </View>
                   ))}
                   <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -2513,8 +2523,8 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
                 </View>
               ) : (
                 <>
-                  <View style={{ flexDirection: 'row', gap: 6, marginBottom: 8 }}>
-                    {['Cash', 'UPI', 'Card', 'Bank Transfer'].map((pm) => {
+                  <View style={{ flexDirection: 'row', gap: 6, marginBottom: 8, flexWrap: 'wrap' }}>
+                    {payChoices.map(({ value: pm, label: pmLabel }) => {
                       const active = paymentMethod === pm;
                       return (
                         <TouchableOpacity
@@ -2522,12 +2532,12 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
                           onPress={() => setPaymentMethod(pm)}
                           style={[
                             styles.bulkToggleBtn,
-                            { flex: 1, alignItems: 'center', paddingVertical: 8 },
+                            { flexGrow: 1, alignItems: 'center', paddingVertical: 8 },
                             active && { backgroundColor: COLORS.gold, borderColor: COLORS.goldDark },
                           ]}
                         >
                           <Text style={[styles.bulkToggleText, { fontSize: 11 }, active && { color: COLORS.espresso, fontWeight: '800' }]}>
-                            {pm === 'Bank Transfer' ? 'Bank' : pm}
+                            {pmLabel}
                           </Text>
                         </TouchableOpacity>
                       );
@@ -2541,6 +2551,11 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
                     keyboardType="numeric"
                     placeholder="0"
                     style={styles.input}
+                  />
+                  <PaymentModeDetailsCard
+                    hotel={hotelProfile}
+                    value={paymentMethod}
+                    amount={Number(advanceAmt) || 0}
                   />
                 </>
               )}
@@ -4191,6 +4206,7 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
         waterBottles={state.waterBottles}
         rooms={state.rooms}
         billSettings={billSettings}
+        hotel={hotelProfile}
         onClose={() => setCheckoutTarget(null)}
         onConfirmCheckout={async (payload) => {
           const target = checkoutTarget;

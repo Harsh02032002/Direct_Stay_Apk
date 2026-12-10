@@ -15,6 +15,8 @@ import { Check, X } from 'lucide-react-native';
 import { COLORS, RADII } from '../theme/colors';
 import { formatInr } from './DesignSystemUI';
 import { openWhatsAppSafe } from '../utils/iosPlatformHelpers';
+import { usePms } from '../context/PmsContext';
+import { PaymentModeDetailsCard, getPaymentChoices } from './PaymentModeDetailsCard';
 
 interface SettlePaymentSheetProps {
   visible: boolean;
@@ -33,7 +35,6 @@ interface SettlePaymentSheetProps {
   onClose: () => void;
 }
 
-const MODES = ['Cash', 'UPI', 'Card', 'Bank Transfer'];
 
 export const SettlePaymentSheet: React.FC<SettlePaymentSheetProps> = ({
   visible,
@@ -47,6 +48,8 @@ export const SettlePaymentSheet: React.FC<SettlePaymentSheetProps> = ({
   onClose,
 }) => {
   const insets = useSafeAreaInsets();
+  const { hotelProfile } = usePms();
+  const MODES = getPaymentChoices(hotelProfile, 'checkout').choices.map((c) => c.value);
   const [amountStr, setAmountStr] = useState('');
   const [mode, setMode] = useState('UPI');
   const [reference, setReference] = useState('');
@@ -154,11 +157,14 @@ export const SettlePaymentSheet: React.FC<SettlePaymentSheetProps> = ({
                     onPress={() => setMode(m)}
                     style={[styles.modeChip, active && styles.modeChipActive]}
                   >
-                    <Text style={[styles.modeText, active && styles.modeTextActive]}>{m}</Text>
+                    <Text style={[styles.modeText, active && styles.modeTextActive]}>
+                      {m === 'Bank Transfer' ? 'Bank' : m}
+                    </Text>
                   </TouchableOpacity>
                 );
               })}
             </View>
+            <PaymentModeDetailsCard hotel={hotelProfile} value={mode} amount={parsedAmount} variant="checkout" compact />
           </View>
 
           <View style={styles.field}>

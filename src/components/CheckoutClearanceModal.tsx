@@ -33,6 +33,7 @@ import {
 } from '../utils/billCalculator';
 import { buildStayBill } from '../utils/stayBilling';
 import { toast } from '../utils/toast';
+import { PaymentModeDetailsCard, getPaymentChoices } from './PaymentModeDetailsCard';
 
 export interface SplitPayRow {
   id: string;
@@ -41,7 +42,6 @@ export interface SplitPayRow {
   reference: string;
 }
 
-const PAY_MODES = ['Cash', 'UPI', 'Card', 'Bank Transfer'] as const;
 
 function makeInitialSplit(total: number): SplitPayRow[] {
   const half = r2(Math.round(Math.max(0, total) / 2));
@@ -81,6 +81,7 @@ interface CheckoutClearanceModalProps {
   waterBottles: WaterBottleLog[];
   rooms: Room[];
   billSettings: BillSettings;
+  hotel?: any;
   onClose: () => void;
   onConfirmCheckout: (payload: CheckoutSubmitPayload) => Promise<void>;
 }
@@ -95,10 +96,12 @@ export const CheckoutClearanceModal: React.FC<CheckoutClearanceModalProps> = ({
   waterBottles,
   rooms,
   billSettings,
+  hotel,
   onClose,
   onConfirmCheckout,
 }) => {
   const insets = useSafeAreaInsets();
+  const PAY_MODES = getPaymentChoices(hotel, 'checkout').choices.map((c) => c.value);
   const [extraDesc, setExtraDesc] = useState('Additional Checkout Charge');
   const [extraAmt, setExtraAmt] = useState('0');
   const [damageDesc, setDamageDesc] = useState('Room Damage / Fine');
@@ -357,6 +360,9 @@ export const CheckoutClearanceModal: React.FC<CheckoutClearanceModalProps> = ({
               </TouchableOpacity>
             ) : null}
           </View>
+          {(row.method === 'UPI' || row.method === 'Bank Transfer') && Number(row.amount) > 0 ? (
+            <PaymentModeDetailsCard hotel={hotel} value={row.method} amount={Number(row.amount) || 0} variant="checkout" compact />
+          ) : null}
         </View>
       ))}
       <View style={styles.hybridFoot}>
@@ -680,6 +686,7 @@ export const CheckoutClearanceModal: React.FC<CheckoutClearanceModalProps> = ({
                             placeholder="Room Pay Amount ₹"
                             style={[styles.input, { marginBottom: 0 }]}
                           />
+                          <PaymentModeDetailsCard hotel={hotel} value={roomSingleMode} amount={Number(roomSingleAmt) || 0} variant="checkout" compact />
                         </>
                       )}
                     </View>
@@ -747,6 +754,7 @@ export const CheckoutClearanceModal: React.FC<CheckoutClearanceModalProps> = ({
                             placeholder="Food Pay Amount ₹"
                             style={[styles.input, { marginBottom: 0 }]}
                           />
+                          <PaymentModeDetailsCard hotel={hotel} value={foodSingleMode} amount={Number(foodSingleAmt) || 0} variant="checkout" compact />
                         </>
                       )}
                     </View>
@@ -839,6 +847,7 @@ export const CheckoutClearanceModal: React.FC<CheckoutClearanceModalProps> = ({
                         />
                       </View>
                     </View>
+                    <PaymentModeDetailsCard hotel={hotel} value={singleMethod} amount={Number(singleAmount) || 0} variant="checkout" />
                   </>
                 )}
               </View>
