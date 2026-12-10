@@ -93,6 +93,15 @@ interface PmsContextValue {
     advanceAmount: number;
     paymentMethod: string;
     bookingSource: string;
+    bookingType?: string;
+    bookingCategory?: 'individual' | 'group' | 'corporate' | 'event';
+    groupName?: string;
+    eventVenueName?: string;
+    isSameDayStay?: boolean;
+    stayHours?: number;
+    travelAgentId?: string;
+    travelAgentName?: string;
+    agentCommission?: number;
     bookedServices?: BookedServiceSelection[];
   }) => Promise<{ ok: boolean; error?: string }>;
   performCheckIn: (input: {
@@ -127,6 +136,16 @@ interface PmsContextValue {
     gstRate?: number;
     advanceAmount: number;
     paymentMethod: string;
+    bookingSource?: string;
+    bookingType?: string;
+    bookingCategory?: 'individual' | 'group' | 'corporate' | 'event';
+    groupName?: string;
+    eventVenueName?: string;
+    isSameDayStay?: boolean;
+    stayHours?: number;
+    travelAgentId?: string;
+    travelAgentName?: string;
+    agentCommission?: number;
     isCFormRequired?: boolean;
     cFormData?: GuestCheckIn['cFormData'];
     guestSignature?: string;
@@ -601,11 +620,34 @@ export const PmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             ? 'Partially Paid'
             : 'Unpaid',
         bookingSource: input.bookingSource || 'Direct',
+        bookingType:
+          input.bookingType ||
+          (input.bookingCategory === 'group'
+            ? 'Group'
+            : input.bookingCategory === 'corporate'
+            ? 'Corporate'
+            : input.bookingCategory === 'event'
+            ? 'Event'
+            : 'Individual'),
+        bookingCategory: input.bookingCategory || 'individual',
+        groupName: input.groupName?.trim() || undefined,
+        eventVenueName: input.eventVenueName?.trim() || undefined,
+        isSameDayStay: Boolean(input.isSameDayStay),
+        stayHours: input.isSameDayStay ? input.stayHours : undefined,
+        travelAgentId: input.travelAgentId || undefined,
+        travelAgentName: input.travelAgentName || undefined,
+        agentCommission: input.agentCommission || undefined,
         status: 'Confirmed',
         isCheckedIn: false,
         isCompleted: false,
         bookingDate: todayStr,
-        notes: totalRoomsCount > 1 ? `Bulk Booking (${selectedRooms.join(', ')})` : '',
+        notes: [
+          input.groupName?.trim() ? `Group/Event: ${input.groupName.trim()}` : '',
+          input.eventVenueName?.trim() ? `Venue: ${input.eventVenueName.trim()}` : '',
+          totalRoomsCount > 1 ? `Bulk Booking (${selectedRooms.join(', ')})` : '',
+        ]
+          .filter(Boolean)
+          .join(' • '),
       };
     });
 
@@ -795,7 +837,31 @@ export const PmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       mealPlan: input.mealPlan || 'EP',
       companyName: input.companyName?.trim() || '',
       gstNumber: input.withGst ? input.gstNumber?.trim() || '' : '',
-      roomNumber: input.roomNumber,
+      bookingType:
+        input.bookingType ||
+        (input.bookingCategory === 'group'
+          ? 'Group'
+          : input.bookingCategory === 'corporate'
+          ? 'Corporate'
+          : input.bookingCategory === 'event'
+          ? 'Event'
+          : 'Individual'),
+      bookingCategory: input.bookingCategory || 'individual',
+      bookingSource: input.bookingSource || 'Walk-in',
+      groupName: input.groupName?.trim() || undefined,
+      eventVenueName: input.eventVenueName?.trim() || undefined,
+      isSameDayStay: Boolean(input.isSameDayStay),
+      stayHours: input.isSameDayStay ? input.stayHours : undefined,
+      travelAgentId: input.travelAgentId || undefined,
+      travelAgentName: input.travelAgentName || undefined,
+      agentCommission: input.agentCommission || undefined,
+      isGroupCheckIn: Boolean(
+        (input.roomNumbers && input.roomNumbers.length > 1) || input.bookingCategory === 'group'
+      ),
+      roomNumber:
+        input.roomNumbers && input.roomNumbers.length > 1
+          ? input.roomNumbers.join(', ')
+          : input.roomNumber,
       roomType: matchedRoom?.category || 'Deluxe',
       roomRate: input.ratePerNight,
       nights,
@@ -877,8 +943,14 @@ export const PmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         nights,
         adults: Math.max(1, Number(input.adults) || 1),
         children: Math.max(0, Number(input.children) || 0),
-        roomNumber: input.roomNumber,
-        roomNumbers: [input.roomNumber],
+        roomNumber:
+          input.roomNumbers && input.roomNumbers.length > 1
+            ? input.roomNumbers.join(', ')
+            : input.roomNumber,
+        roomNumbers:
+          input.roomNumbers && input.roomNumbers.length > 0
+            ? input.roomNumbers
+            : [input.roomNumber],
         roomType: matchedRoom?.category || 'Deluxe',
         bookingAmount: roomGross,
         roomSubtotal: roomGross,
@@ -895,7 +967,24 @@ export const PmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         dueAmount: due,
         paymentMethod: input.paymentMethod || 'Cash',
         paymentStatus: due <= 0 && adv > 0 ? 'Fully Paid' : adv > 0 ? 'Partially Paid' : 'Unpaid',
-        bookingSource: 'Walk-in',
+        bookingSource: input.bookingSource || 'Walk-in',
+        bookingType:
+          input.bookingType ||
+          (input.bookingCategory === 'group'
+            ? 'Group'
+            : input.bookingCategory === 'corporate'
+            ? 'Corporate'
+            : input.bookingCategory === 'event'
+            ? 'Event'
+            : 'Individual'),
+        bookingCategory: input.bookingCategory || 'individual',
+        groupName: input.groupName?.trim() || undefined,
+        eventVenueName: input.eventVenueName?.trim() || undefined,
+        isSameDayStay: Boolean(input.isSameDayStay),
+        stayHours: input.isSameDayStay ? input.stayHours : undefined,
+        travelAgentId: input.travelAgentId || undefined,
+        travelAgentName: input.travelAgentName || undefined,
+        agentCommission: input.agentCommission || undefined,
         status: 'Checked In',
         isCheckedIn: true,
         isCompleted: false,
@@ -905,8 +994,10 @@ export const PmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
 
     const nextCheckins = [newCheckin, ...state.checkins.filter((c) => c.id !== checkInId)];
+    const occupiedTargetRooms =
+      input.roomNumbers && input.roomNumbers.length > 0 ? input.roomNumbers : [input.roomNumber];
     const nextRooms = state.rooms.map((rm) =>
-      rm.number === input.roomNumber ? { ...rm, status: 'Occupied' as RoomStatus } : rm
+      occupiedTargetRooms.includes(rm.number) ? { ...rm, status: 'Occupied' as RoomStatus } : rm
     );
 
     setState((prev) => ({

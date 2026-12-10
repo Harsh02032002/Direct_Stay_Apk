@@ -260,6 +260,7 @@ function isCancelledOrHeldPos(o: PosOrder): boolean {
 
 function computeDayRevenue(
   targetIso: string,
+  todayIso: string,
   state: PmsStateSnapshot,
   hotelProfile: HotelProfile | null,
   checkinByBookingId: Map<string, GuestCheckIn>
@@ -271,7 +272,18 @@ function computeDayRevenue(
   occupiedRoomsForAdr: number;
 } {
   const settings = normalizeBillSettings(hotelProfile);
-  const stayingBookings = state.bookings.filter((b) => isStayCoveringNight(b, targetIso));
+  const stayingMap = new Map<string, Booking>();
+  for (const b of state.bookings) {
+    if (isCancelledStatus(b.status) || isNoShowStatus(b.status)) continue;
+    const ci = checkinByBookingId.get(b.id);
+    if (isStayCoveringNight(b, targetIso)) {
+      stayingMap.set(b.id, b);
+    } else if (targetIso === todayIso && isCheckedInStay(b, ci)) {
+      // Currently occupied in-house stay (e.g. overdue / open stay still checked in today)
+      stayingMap.set(b.id, b);
+    }
+  }
+  const stayingBookings = Array.from(stayingMap.values());
 
   let roomRevenue = 0;
   let otherRevenue = 0;
@@ -606,8 +618,8 @@ export function computeDashboardMetrics(
   const occupancyPct = totalRooms > 0 ? Math.round((occupiedCount / totalRooms) * 100) : 0;
 
   // Revenue, ADR, RevPAR (Today vs Yesterday)
-  const todayRev = computeDayRevenue(effectiveDate, state, hotelProfile, checkinByBookingId);
-  const yesterdayRev = computeDayRevenue(yesterdayDate, state, hotelProfile, checkinByBookingId);
+  const todayRev = computeDayRevenue(effectiveDate, todayIst, state, hotelProfile, checkinByBookingId);
+  const yesterdayRev = computeDayRevenue(yesterdayDate, todayIst, state, hotelProfile, checkinByBookingId);
 
   const adrToday =
     todayRev.occupiedRoomsForAdr > 0

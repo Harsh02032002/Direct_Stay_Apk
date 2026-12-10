@@ -473,22 +473,28 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
       ) : null}
 
       {/* ==================================================================== */}
-      {/* PART 1: 6 CORE KPI CARDS WITH YESTERDAY DELTAS                       */}
+      {/* PART 1: 6 CORE KPI CARDS (1-ROW HORIZONTAL SWIPEABLE RAIL)           */}
       {/* ==================================================================== */}
-      <View style={styles.kpiGrid}>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.kpiScrollRow}
+      >
         <TouchableOpacity
           activeOpacity={0.85}
           onPress={() => openReportOrModule('daily_sales')}
           style={[styles.kpiCard, styles.kpiCardGold]}
         >
-          <View style={styles.kpiTopRow}>
-            <Text style={styles.kpiLabel}>{"TODAY'S REVENUE"}</Text>
-            {renderDeltaBadge(metrics.revenueDelta)}
-          </View>
-          <Text style={styles.kpiValue}>{formatINR(metrics.todaysRevenue)}</Text>
+          <Text style={styles.kpiLabel} numberOfLines={1}>{"TODAY'S REVENUE"}</Text>
+          <Text style={styles.kpiValue} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>
+            {formatINR(metrics.todaysRevenue)}
+          </Text>
           <Text style={styles.kpiSub} numberOfLines={1}>
             Room {formatINR(metrics.todaysRoomRevenue)} • F&B {formatINR(metrics.todaysFnbRevenue)}
           </Text>
+          <View style={styles.kpiFooterRow}>
+            {renderDeltaBadge(metrics.revenueDelta)}
+          </View>
         </TouchableOpacity>
 
         <TouchableOpacity
@@ -496,12 +502,14 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
           onPress={() => openReportOrModule('revenue_journal')}
           style={styles.kpiCard}
         >
-          <View style={styles.kpiTopRow}>
-            <Text style={styles.kpiLabel}>ADR TODAY</Text>
+          <Text style={styles.kpiLabel} numberOfLines={1}>ADR TODAY</Text>
+          <Text style={styles.kpiValue} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>
+            {formatINR(metrics.adrToday)}
+          </Text>
+          <Text style={styles.kpiSub} numberOfLines={1}>Avg Daily Room Rate</Text>
+          <View style={styles.kpiFooterRow}>
             {renderDeltaBadge(metrics.adrDelta)}
           </View>
-          <Text style={styles.kpiValue}>{formatINR(metrics.adrToday)}</Text>
-          <Text style={styles.kpiSub}>Avg Daily Room Rate</Text>
         </TouchableOpacity>
 
         <TouchableOpacity
@@ -509,14 +517,16 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
           onPress={() => onNavigateModule('stayOverview')}
           style={styles.kpiCard}
         >
-          <View style={styles.kpiTopRow}>
-            <Text style={styles.kpiLabel}>REVPAR TODAY</Text>
-            {renderDeltaBadge(metrics.revParDelta)}
-          </View>
-          <Text style={styles.kpiValue}>{formatINR(metrics.revParToday)}</Text>
-          <Text style={styles.kpiSub}>
+          <Text style={styles.kpiLabel} numberOfLines={1}>REVPAR TODAY</Text>
+          <Text style={styles.kpiValue} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>
+            {formatINR(metrics.revParToday)}
+          </Text>
+          <Text style={styles.kpiSub} numberOfLines={1}>
             {metrics.roomStatus.occupied}/{metrics.roomStatus.totalRooms} Occupied ({metrics.occupancyPct}%)
           </Text>
+          <View style={styles.kpiFooterRow}>
+            {renderDeltaBadge(metrics.revParDelta)}
+          </View>
         </TouchableOpacity>
 
         <TouchableOpacity
@@ -524,13 +534,20 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
           onPress={() => openReportOrModule('arrivals_departures')}
           style={styles.kpiCard}
         >
-          <Text style={styles.kpiLabel}>ARRIVALS TODAY</Text>
+          <Text style={styles.kpiLabel} numberOfLines={1}>ARRIVALS TODAY</Text>
           <Text style={[styles.kpiValue, { color: COLORS.emerald }]}>
             {metrics.arrivalsTodayCount}
           </Text>
-          <Text style={styles.kpiSub}>
-            {metrics.arrivalsCheckedInCount} checked in
+          <Text style={styles.kpiSub} numberOfLines={1}>
+            Expected on {metrics.selectedDate.slice(5)}
           </Text>
+          <View style={styles.kpiFooterRow}>
+            <View style={[styles.deltaPill, styles.deltaPillUp]}>
+              <Text style={[styles.deltaText, { color: COLORS.emerald }]}>
+                {metrics.arrivalsCheckedInCount} Checked In
+              </Text>
+            </View>
+          </View>
         </TouchableOpacity>
 
         <TouchableOpacity
@@ -538,13 +555,18 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
           onPress={() => openReportOrModule('arrivals_departures')}
           style={styles.kpiCard}
         >
-          <Text style={styles.kpiLabel}>DEPARTURES TODAY</Text>
+          <Text style={styles.kpiLabel} numberOfLines={1}>DEPARTURES TODAY</Text>
           <Text style={[styles.kpiValue, { color: COLORS.amber }]}>
             {metrics.departuresTodayCount}
           </Text>
-          <Text style={styles.kpiSub}>
-            {metrics.departuresCompletedCount} checked out
-          </Text>
+          <Text style={styles.kpiSub} numberOfLines={1}>Due Out Today</Text>
+          <View style={styles.kpiFooterRow}>
+            <View style={[styles.deltaPill, { backgroundColor: COLORS.amberSoft }]}>
+              <Text style={[styles.deltaText, { color: COLORS.amber }]}>
+                {metrics.departuresCompletedCount} Checked Out
+              </Text>
+            </View>
+          </View>
         </TouchableOpacity>
 
         <TouchableOpacity
@@ -552,20 +574,31 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
           onPress={() => onNavigateModule('frontDesk', 'inhouse')}
           style={styles.kpiCard}
         >
-          <Text style={styles.kpiLabel}>IN-HOUSE GUESTS</Text>
+          <Text style={styles.kpiLabel} numberOfLines={1}>IN-HOUSE GUESTS</Text>
           <Text style={[styles.kpiValue, { color: COLORS.blue }]}>
             {metrics.inHouseGuestsTotal}
           </Text>
-          <Text style={styles.kpiSub}>
-            {metrics.inHouseRoomsCount} Rm • {metrics.inHouseAdults}A, {metrics.inHouseChildren}C
+          <Text style={styles.kpiSub} numberOfLines={1}>
+            {metrics.inHouseRoomsCount} Rooms Occupied
           </Text>
+          <View style={styles.kpiFooterRow}>
+            <View style={[styles.deltaPill, { backgroundColor: COLORS.blueSoft }]}>
+              <Text style={[styles.deltaText, { color: COLORS.blue }]}>
+                {metrics.inHouseAdults}A • {metrics.inHouseChildren}C Active
+              </Text>
+            </View>
+          </View>
         </TouchableOpacity>
-      </View>
+      </ScrollView>
 
       {/* ==================================================================== */}
-      {/* PART 2: 4 OPERATIONAL STATUS CARDS (/admin Part2Section 1:1)         */}
+      {/* PART 2: 4 OPERATIONAL STATUS CARDS (1-ROW HORIZONTAL SWIPEABLE)      */}
       {/* ==================================================================== */}
-      <View style={styles.opsCardGrid}>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.opsScrollRow}
+      >
         {/* 1. Room Status */}
         <View style={styles.opsCard}>
           <View style={styles.opsCardHeader}>
@@ -746,7 +779,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
             </Text>
           </TouchableOpacity>
         </View>
-      </View>
+      </ScrollView>
 
       {/* ==================================================================== */}
       {/* PART 3: CATEGORY-GROUPED LIVE ROOM STATUS RACK (/admin Part3Section) */}
@@ -1426,42 +1459,54 @@ const styles = StyleSheet.create({
   membershipBannerWarn: { backgroundColor: COLORS.amberSoft, borderColor: COLORS.amberBorder },
   membershipTitle: { fontSize: 12, fontWeight: '800' },
 
-  kpiGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 9 },
+  kpiScrollRow: { flexDirection: 'row', gap: 10, paddingRight: 6 },
   kpiCard: {
-    width: '48.4%',
+    width: 176,
+    minHeight: 112,
     backgroundColor: COLORS.surface,
-    borderRadius: 14,
+    borderRadius: 15,
     borderWidth: 1,
-    borderColor: COLORS.border,
+    borderColor: '#E8DEC8',
     padding: 12,
-    gap: 4,
+    justifyContent: 'space-between',
+    gap: 3,
   },
   kpiCardGold: { backgroundColor: '#FFFDF8', borderColor: COLORS.goldBorder },
-  kpiTopRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 4 },
-  kpiLabel: { fontSize: 9.5, fontWeight: '800', color: COLORS.textMuted, letterSpacing: 0.4 },
-  kpiValue: { fontSize: 20, fontWeight: '900', color: COLORS.textPrimary, marginTop: 2 },
+  kpiLabel: { fontSize: 9.5, fontWeight: '800', color: '#7A6A53', letterSpacing: 0.5 },
+  kpiValue: { fontSize: 21, fontWeight: '900', color: COLORS.espresso, marginTop: 2 },
   kpiSub: { fontSize: 10.5, fontWeight: '600', color: COLORS.textSecondary },
+  kpiFooterRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'flex-start',
+    marginTop: 4,
+    paddingTop: 6,
+    borderTopWidth: 1,
+    borderTopColor: COLORS.borderLight,
+  },
   deltaPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 2,
-    paddingHorizontal: 5,
-    paddingVertical: 2,
-    borderRadius: 6,
+    gap: 3,
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    borderRadius: 7,
   },
   deltaPillUp: { backgroundColor: COLORS.emeraldSoft },
   deltaPillDown: { backgroundColor: COLORS.roseSoft },
   deltaPillFlat: { backgroundColor: COLORS.surfaceWarm },
-  deltaText: { fontSize: 8.5, fontWeight: '800' },
+  deltaText: { fontSize: 9.5, fontWeight: '800' },
 
-  opsCardGrid: { gap: 10 },
+  opsScrollRow: { flexDirection: 'row', gap: 10, paddingRight: 6 },
   opsCard: {
+    width: 262,
     backgroundColor: COLORS.surface,
-    borderRadius: 15,
+    borderRadius: 16,
     borderWidth: 1,
-    borderColor: COLORS.border,
+    borderColor: '#E8DEC8',
     padding: 13,
     gap: 7,
+    justifyContent: 'space-between',
   },
   opsCardHeader: {
     flexDirection: 'row',

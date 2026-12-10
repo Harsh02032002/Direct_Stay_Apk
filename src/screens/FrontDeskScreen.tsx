@@ -25,6 +25,7 @@ import {
   X,
   Users,
   Building2,
+  UserCheck,
   QrCode,
   AlertTriangle,
 } from 'lucide-react-native';
@@ -54,7 +55,7 @@ import {
 import { renderGrcHtml, renderInvoiceHtml } from '../utils/printTemplates';
 import { mobilePrint } from '../utils/mobilePrint';
 
-import { getTodayIst, getTomorrowIst } from '../utils/reportingDates';
+import { addDaysIst, getTodayIst, getTomorrowIst } from '../utils/reportingDates';
 
 export type FrontSubMode =
   | 'advance'
@@ -156,6 +157,31 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
   const [adults, setAdults] = useState('2');
   const [children, setChildren] = useState('0');
   const [bookingSource, setBookingSource] = useState('Direct');
+  const [bookingCategory, setBookingCategory] = useState<'individual' | 'group' | 'corporate' | 'event'>('individual');
+  const [groupName, setGroupName] = useState('');
+  const [eventVenueName, setEventVenueName] = useState('');
+  const [stayHours, setStayHours] = useState('3');
+  const [selectedAgentId, setSelectedAgentId] = useState('');
+  const [commissionType, setCommissionType] = useState<'percentage' | 'fixed'>('percentage');
+  const [commissionValue, setCommissionValue] = useState('10');
+
+  const isSameDayStay = Boolean(checkInDate && checkOutDate && checkInDate === checkOutDate);
+
+  const handleSelectBookingCategory = (nextCat: 'individual' | 'group' | 'corporate' | 'event') => {
+    setBookingCategory(nextCat);
+    if (nextCat === 'individual') {
+      setBulkMode(false);
+    } else if (nextCat === 'group' || nextCat === 'event') {
+      setBulkMode(true);
+      if (selectedBulkRooms.length === 0 && roomNumber) {
+        setSelectedBulkRooms([roomNumber]);
+      }
+      if (nextCat === 'event') setPurposeOfVisit('Event / Banquet');
+    } else if (nextCat === 'corporate') {
+      setPurposeOfVisit('Business');
+      setBookingSource('Corporate');
+    }
+  };
   const [ratePerNight, setRatePerNight] = useState(String(firstRoom?.rate || 2000));
   const [gstMode, setGstMode] = useState<'non_gst' | 'gst_extra' | 'including_gst'>(() => {
     if (hotelProfile?.isGstEnabled === false) return 'non_gst';
@@ -510,6 +536,20 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
     setAdults(String(b.adults || 2));
     setChildren(String(b.children || 0));
     setBookingSource(b.bookingSource || (b as any).source || 'Direct');
+    const loadedCat =
+      (b.bookingCategory as any) ||
+      (String(b.bookingType || '').toLowerCase() === 'group'
+        ? 'group'
+        : String(b.bookingType || '').toLowerCase() === 'corporate'
+        ? 'corporate'
+        : String(b.bookingType || '').toLowerCase() === 'event'
+        ? 'event'
+        : 'individual');
+    setBookingCategory(loadedCat);
+    setGroupName(b.groupName || '');
+    setEventVenueName(b.eventVenueName || '');
+    if (b.stayHours) setStayHours(String(b.stayHours));
+    if (b.travelAgentId) setSelectedAgentId(b.travelAgentId);
     const perNight =
       Number(b.roomSubtotal || b.bookingAmount || 0) / Math.max(1, Number(b.nights) || 1);
     setRatePerNight(String(Math.round(perNight) || 2000));
@@ -549,6 +589,12 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
     setGoingTo('');
     setCompanyName('');
     setGstNumber('');
+    setBookingCategory('individual');
+    setGroupName('');
+    setEventVenueName('');
+    setStayHours('3');
+    setSelectedAgentId('');
+    setBulkMode(false);
     setChildren('0');
     setAdvanceAmt('0');
     setDiscountEnabled(false);
@@ -579,6 +625,21 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
         ? [{ serviceId: `custom-${Date.now()}`, serviceName: customAddonLabel.trim(), amount: customAddonVal }]
         : []),
     ];
+    const bookingTypeLabel =
+      bookingCategory === 'group'
+        ? 'Group'
+        : bookingCategory === 'corporate'
+        ? 'Corporate'
+        : bookingCategory === 'event'
+        ? 'Event'
+        : 'Individual';
+    const selectedAgentObj = state.travelAgents.find((a) => a.id === selectedAgentId);
+    const computedAgentComm =
+      bookingSource === 'Travel Agent' && selectedAgentId
+        ? commissionType === 'percentage'
+          ? r2((roomSub * Math.max(0, Number(commissionValue) || 0)) / 100)
+          : r2(Math.max(0, Number(commissionValue) || 0))
+        : 0;
     setSubmitting(true);
     const res = await createAdvanceBooking({
       guestName,
@@ -599,6 +660,15 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
       advanceAmount: Number(advanceAmt) || 0,
       paymentMethod,
       bookingSource: bookingSource || 'Direct',
+      bookingType: bookingTypeLabel,
+      bookingCategory,
+      groupName,
+      eventVenueName,
+      isSameDayStay,
+      stayHours: isSameDayStay ? Math.max(1, Number(stayHours) || 3) : undefined,
+      travelAgentId: selectedAgentId || undefined,
+      travelAgentName: selectedAgentObj?.name || undefined,
+      agentCommission: computedAgentComm > 0 ? computedAgentComm : undefined,
       bookedServices: allServices,
     });
     setSubmitting(false);
@@ -635,6 +705,21 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
         ? [{ serviceId: `custom-${Date.now()}`, serviceName: customAddonLabel.trim(), amount: customAddonVal }]
         : []),
     ];
+    const bookingTypeLabel =
+      bookingCategory === 'group'
+        ? 'Group'
+        : bookingCategory === 'corporate'
+        ? 'Corporate'
+        : bookingCategory === 'event'
+        ? 'Event'
+        : 'Individual';
+    const selectedAgentObj = state.travelAgents.find((a) => a.id === selectedAgentId);
+    const computedAgentComm =
+      bookingSource === 'Travel Agent' && selectedAgentId
+        ? commissionType === 'percentage'
+          ? r2((roomSub * Math.max(0, Number(commissionValue) || 0)) / 100)
+          : r2(Math.max(0, Number(commissionValue) || 0))
+        : 0;
     setSubmitting(true);
     const res = await performCheckIn({
       linkedBookingId: linkedBookingId || undefined,
@@ -667,6 +752,16 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
       withGst,
       advanceAmount: Number(advanceAmt) || 0,
       paymentMethod,
+      bookingSource: bookingSource || 'Walk-in',
+      bookingType: bookingTypeLabel,
+      bookingCategory,
+      groupName,
+      eventVenueName,
+      isSameDayStay,
+      stayHours: isSameDayStay ? Math.max(1, Number(stayHours) || 3) : undefined,
+      travelAgentId: selectedAgentId || undefined,
+      travelAgentName: selectedAgentObj?.name || undefined,
+      agentCommission: computedAgentComm > 0 ? computedAgentComm : undefined,
       bookedServices: allServices,
       isCFormRequired,
       cFormData: isCFormRequired
@@ -926,6 +1021,156 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
                 </ScrollView>
               </View>
             )}
+
+            {/* ============ BOOKING TYPE SELECTOR (EXACT /admin 4 OPTIONS) ============ */}
+            <View style={{ marginBottom: 10 }}>
+              <Text style={{ fontSize: 11, fontWeight: '800', color: COLORS.goldDark, letterSpacing: 0.7, marginBottom: 7 }}>
+                BOOKING TYPE (INDIVIDUAL / GROUP / CORPORATE / EVENT)
+              </Text>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 7 }}>
+                {(
+                  [
+                    { id: 'individual', title: 'Individual', sub: 'Single guest or family', Icon: UserCheck },
+                    { id: 'group', title: 'Group', sub: 'Block of rooms • rooming list', Icon: Users },
+                    { id: 'corporate', title: 'Corporate', sub: 'Negotiated rate • direct bill', Icon: Building2 },
+                    { id: 'event', title: 'Event / Banquet', sub: 'Venue • catering + AV', Icon: Sparkles },
+                  ] as const
+                ).map((opt) => {
+                  const active = bookingCategory === opt.id;
+                  const OptIcon = opt.Icon;
+                  return (
+                    <TouchableOpacity
+                      key={opt.id}
+                      activeOpacity={0.85}
+                      onPress={() => handleSelectBookingCategory(opt.id)}
+                      style={{
+                        width: '48.5%',
+                        flexDirection: 'row',
+                        alignItems: 'flex-start',
+                        gap: 8,
+                        padding: 10,
+                        borderRadius: 12,
+                        borderWidth: 1.5,
+                        borderColor: active ? COLORS.gold : COLORS.border,
+                        backgroundColor: active ? '#FDF8ED' : '#FFFFFF',
+                      }}
+                    >
+                      <OptIcon
+                        size={16}
+                        color={active ? COLORS.goldDark : COLORS.textMuted}
+                        style={{ marginTop: 1 }}
+                      />
+                      <View style={{ flex: 1 }}>
+                        <Text
+                          style={{
+                            fontSize: 12,
+                            fontWeight: '900',
+                            color: active ? COLORS.goldDark : COLORS.textPrimary,
+                          }}
+                        >
+                          {opt.title}
+                        </Text>
+                        <Text style={{ fontSize: 10, color: COLORS.textSecondary, marginTop: 1 }} numberOfLines={2}>
+                          {opt.sub}
+                        </Text>
+                      </View>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+
+              {/* Dynamic Extra Fields for Group / Corporate / Event */}
+              {bookingCategory === 'group' && (
+                <View style={{ marginTop: 8, padding: 10, borderRadius: 12, backgroundColor: '#FDF8ED', borderWidth: 1, borderColor: COLORS.goldBorder }}>
+                  <Text style={styles.inputLabel}>Group / Tour Name</Text>
+                  <TextInput
+                    value={groupName}
+                    onChangeText={setGroupName}
+                    placeholder="e.g. Sharma Family Group / Tour Batch"
+                    placeholderTextColor={COLORS.textMuted}
+                    style={[styles.input, { marginBottom: 0, backgroundColor: '#FFFFFF' }]}
+                  />
+                </View>
+              )}
+
+              {bookingCategory === 'corporate' && (
+                <View style={{ marginTop: 8, padding: 10, borderRadius: 12, backgroundColor: '#F4F6F9', borderWidth: 1, borderColor: COLORS.goldBorder, gap: 6 }}>
+                  <View style={styles.twoCol}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.inputLabel}>Company / Corporate Name *</Text>
+                      <TextInput
+                        value={companyName}
+                        onChangeText={setCompanyName}
+                        placeholder="e.g. TCS / Infosys"
+                        placeholderTextColor={COLORS.textMuted}
+                        style={[styles.input, { marginBottom: 0, backgroundColor: '#FFFFFF' }]}
+                      />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.inputLabel}>Company GSTIN</Text>
+                      <TextInput
+                        value={gstNumber}
+                        onChangeText={(t) => setGstNumber(t.toUpperCase())}
+                        autoCapitalize="characters"
+                        placeholder="27ABCDE1234F1Z5"
+                        placeholderTextColor={COLORS.textMuted}
+                        style={[styles.input, { marginBottom: 0, backgroundColor: '#FFFFFF' }]}
+                      />
+                    </View>
+                  </View>
+                  <View style={{ flexDirection: 'row', gap: 6, marginTop: 2 }}>
+                    <TouchableOpacity
+                      onPress={() => setBulkMode(false)}
+                      style={[
+                        styles.bulkToggleBtn,
+                        { flex: 1, alignItems: 'center' },
+                        !bulkMode && { backgroundColor: COLORS.gold, borderColor: COLORS.goldDark },
+                      ]}
+                    >
+                      <Text style={[styles.bulkToggleText, !bulkMode && { color: COLORS.espresso, fontWeight: '800' }]}>
+                        Single Room
+                      </Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      onPress={() => {
+                        setBulkMode(true);
+                        if (selectedBulkRooms.length === 0 && roomNumber) setSelectedBulkRooms([roomNumber]);
+                      }}
+                      style={[
+                        styles.bulkToggleBtn,
+                        { flex: 1, alignItems: 'center' },
+                        bulkMode && { backgroundColor: COLORS.gold, borderColor: COLORS.goldDark },
+                      ]}
+                    >
+                      <Text style={[styles.bulkToggleText, bulkMode && { color: COLORS.espresso, fontWeight: '800' }]}>
+                        Multi-Room
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              )}
+
+              {bookingCategory === 'event' && (
+                <View style={{ marginTop: 8, padding: 10, borderRadius: 12, backgroundColor: '#FDF8ED', borderWidth: 1, borderColor: COLORS.goldBorder, gap: 6 }}>
+                  <Text style={styles.inputLabel}>Event / Function Name</Text>
+                  <TextInput
+                    value={groupName}
+                    onChangeText={setGroupName}
+                    placeholder="e.g. Wedding Reception / Annual Conference"
+                    placeholderTextColor={COLORS.textMuted}
+                    style={[styles.input, { marginBottom: 4, backgroundColor: '#FFFFFF' }]}
+                  />
+                  <Text style={styles.inputLabel}>Venue / Hall &amp; Catering Notes</Text>
+                  <TextInput
+                    value={eventVenueName}
+                    onChangeText={setEventVenueName}
+                    placeholder="e.g. Grand Banquet Hall + Lawn + Projector AV"
+                    placeholderTextColor={COLORS.textMuted}
+                    style={[styles.input, { marginBottom: 0, backgroundColor: '#FFFFFF' }]}
+                  />
+                </View>
+              )}
+            </View>
 
             {/* ============ STEP 1: GUEST & IDENTITY DETAILS ============ */}
             <View style={{ borderTopWidth: 1, borderTopColor: COLORS.border, paddingTop: 10, marginTop: 4, marginBottom: 8 }}>
@@ -1234,6 +1479,59 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
                 </View>
               </ScrollView>
 
+              {/* Same-Day / Hourly Stay Toggle (Exact /admin BookingAndRoomDetails) */}
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
+                <Text style={styles.inputLabel}>
+                  {isSameDayStay ? `Same-Day Stay (${stayHours} hrs)` : `Overnight Stay (${nights} Night${nights > 1 ? 's' : ''})`}
+                </Text>
+                <TouchableOpacity
+                  onPress={() => {
+                    if (isSameDayStay) {
+                      setCheckOutDate(addDaysIst(checkInDate || todayStr, 1));
+                    } else {
+                      setCheckOutDate(checkInDate || todayStr);
+                      setStayHours('3');
+                    }
+                  }}
+                  style={[
+                    styles.bulkToggleBtn,
+                    isSameDayStay && { backgroundColor: COLORS.indigoSoft, borderColor: COLORS.indigoBorder },
+                  ]}
+                >
+                  <Text style={[styles.bulkToggleText, isSameDayStay && { color: COLORS.indigo, fontWeight: '800' }]}>
+                    {isSameDayStay ? '🌙 Switch to Overnight' : '⚡ Same-Day Stay'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+
+              {isSameDayStay && (
+                <View style={{ marginBottom: 10, padding: 9, borderRadius: 11, backgroundColor: COLORS.indigoSoft, borderWidth: 1, borderColor: COLORS.indigoBorder, gap: 6 }}>
+                  <Text style={{ fontSize: 10.5, fontWeight: '800', color: COLORS.indigo }}>
+                    DAY-USE / HOURLY DURATION (QUICK SELECT):
+                  </Text>
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                    {['2', '3', '4', '6', '8', '12'].map((hr) => {
+                      const active = stayHours === hr;
+                      return (
+                        <TouchableOpacity
+                          key={hr}
+                          onPress={() => setStayHours(hr)}
+                          style={[
+                            styles.bulkToggleBtn,
+                            { paddingHorizontal: 10, paddingVertical: 5 },
+                            active && { backgroundColor: COLORS.indigo, borderColor: COLORS.indigo },
+                          ]}
+                        >
+                          <Text style={[styles.bulkToggleText, active && { color: '#FFFFFF', fontWeight: '800' }]}>
+                            {hr}h
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+                </View>
+              )}
+
               {/* Check-In & Check-Out Dates */}
               <View style={styles.twoCol}>
                 <View style={{ flex: 1 }}>
@@ -1383,16 +1681,19 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
                 </TouchableOpacity>
               </View>
 
-              {/* Booking Source Chips */}
+              {/* Booking Source Chips (Exact /admin Booking Sources + Travel Agent Commission) */}
               <Text style={styles.inputLabel}>Booking Source</Text>
               <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 6 }}>
                 <View style={{ flexDirection: 'row', gap: 6 }}>
-                  {['Direct', 'Walk-In', 'Phone', 'MakeMyTrip', 'Goibibo', 'Booking.com', 'Agoda', 'Travel Agent'].map((src) => {
-                    const active = bookingSource === src;
+                  {['Walk-in', 'Direct', 'Phone', 'Website', 'MakeMyTrip', 'Goibibo', 'Booking.com', 'Agoda', 'Travel Agent', 'Corporate', 'Other'].map((src) => {
+                    const active = bookingSource.toLowerCase() === src.toLowerCase();
                     return (
                       <TouchableOpacity
                         key={src}
-                        onPress={() => setBookingSource(src)}
+                        onPress={() => {
+                          setBookingSource(src);
+                          if (src !== 'Travel Agent') setSelectedAgentId('');
+                        }}
                         style={[
                           styles.bulkToggleBtn,
                           active && { backgroundColor: COLORS.gold, borderColor: COLORS.goldDark },
@@ -1406,6 +1707,61 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
                   })}
                 </View>
               </ScrollView>
+
+              {bookingSource === 'Travel Agent' && (
+                <View style={{ marginTop: 6, padding: 10, borderRadius: 12, backgroundColor: '#F4F6F9', borderWidth: 1, borderColor: COLORS.border, gap: 6 }}>
+                  <Text style={styles.inputLabel}>Travel Agent / OTA Partner</Text>
+                  {state.travelAgents.length === 0 ? (
+                    <Text style={{ fontSize: 11, color: COLORS.amber }}>
+                      No travel agents added yet. Add under OTA &amp; Channels → Travel Agents.
+                    </Text>
+                  ) : (
+                    <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                      <View style={{ flexDirection: 'row', gap: 6 }}>
+                        {state.travelAgents.map((ag) => {
+                          const active = selectedAgentId === ag.id;
+                          return (
+                            <TouchableOpacity
+                              key={ag.id}
+                              onPress={() => {
+                                setSelectedAgentId(ag.id);
+                                if (ag.commissionRate) setCommissionValue(String(ag.commissionRate));
+                              }}
+                              style={[
+                                styles.bulkToggleBtn,
+                                active && { backgroundColor: COLORS.espresso, borderColor: COLORS.espresso },
+                              ]}
+                            >
+                              <Text style={[styles.bulkToggleText, active && { color: COLORS.goldBright, fontWeight: '800' }]}>
+                                {ag.name}{ag.agencyName ? ` (${ag.agencyName})` : ''}
+                              </Text>
+                            </TouchableOpacity>
+                          );
+                        })}
+                      </View>
+                    </ScrollView>
+                  )}
+                  {selectedAgentId ? (
+                    <View style={styles.twoCol}>
+                      <TouchableOpacity
+                        onPress={() => setCommissionType((t) => (t === 'percentage' ? 'fixed' : 'percentage'))}
+                        style={[styles.bulkToggleBtn, { justifyContent: 'center', paddingHorizontal: 10 }]}
+                      >
+                        <Text style={styles.bulkToggleText}>
+                          Mode: {commissionType === 'percentage' ? '%' : 'Fixed ₹'}
+                        </Text>
+                      </TouchableOpacity>
+                      <TextInput
+                        value={commissionValue}
+                        onChangeText={setCommissionValue}
+                        keyboardType="numeric"
+                        placeholder="Comm"
+                        style={[styles.input, { flex: 1, marginBottom: 0, backgroundColor: '#FFFFFF' }]}
+                      />
+                    </View>
+                  ) : null}
+                </View>
+              )}
             </View>
 
             {/* ============ STEP 3: ADD-ONS, EXTRA BED, EARLY/LATE & WATER BOTTLES ============ */}
@@ -1742,11 +2098,26 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
               />
             </View>
 
-            {/* Live Reconciled Bill Breakdown */}
+            {/* Live Reconciled Guest Preview & Bill Breakdown (Exact /admin CheckInSidebar) */}
             <View style={styles.summaryBox}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingBottom: 7, marginBottom: 6, borderBottomWidth: 1, borderBottomColor: '#E5DAC3' }}>
+                <View>
+                  <Text style={{ fontSize: 10, fontWeight: '800', color: COLORS.goldDark, letterSpacing: 0.6 }}>
+                    LIVE GUEST PREVIEW
+                  </Text>
+                  <Text style={{ fontSize: 12.5, fontWeight: '900', color: COLORS.espresso }}>
+                    {guestName.trim() || 'New Guest'} • {activeRoomsForCalc.length} Rm ({activeRoomsForCalc.join(', ')})
+                  </Text>
+                </View>
+                <View style={{ backgroundColor: '#F6E9C8', borderWidth: 1, borderColor: COLORS.gold, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 7 }}>
+                  <Text style={{ fontSize: 9.5, fontWeight: '900', color: COLORS.goldDark }}>
+                    {bookingCategory.toUpperCase()}
+                  </Text>
+                </View>
+              </View>
               <View style={styles.sumRow}>
                 <Text style={styles.sumLabel}>
-                  Room Tariff ({activeRoomsForCalc.length} Rm × {nights}N{gstMode === 'including_gst' ? ', Pre-Tax' : ''}):
+                  Room Tariff ({activeRoomsForCalc.length} Rm × {isSameDayStay ? `${stayHours}h` : `${nights}N`}{gstMode === 'including_gst' ? ', Pre-Tax' : ''}):
                 </Text>
                 <Text style={styles.sumVal}>₹{formatMoney(roomSub)}</Text>
               </View>

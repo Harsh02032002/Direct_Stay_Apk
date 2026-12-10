@@ -2,7 +2,7 @@
   "expo": {
     "name": "DirectStay Admin",
     "slug": "directstay-admin-mobile",
-    "version": "1.3.2",
+    "version": "1.3.3",
     "icon": "./assets/icon.png",
     "orientation": "portrait",
     "scheme": "directstayadmin",
@@ -18,7 +18,7 @@
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.directstay.admin",
-      "buildNumber": "7",
+      "buildNumber": "8",
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
         "UIViewControllerBasedStatusBarAppearance": true,
@@ -40,7 +40,7 @@
     },
     "android": {
       "package": "com.directstay.admin",
-      "versionCode": 7,
+      "versionCode": 8,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#17120F"
