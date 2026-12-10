@@ -23,17 +23,21 @@ import { COLORS } from '../theme/colors';
 import { AdminModuleId } from '../types/pms';
 import { SubTabStrip } from '../components/SubTabStrip';
 import { openWhatsAppSafe } from '../utils/iosPlatformHelpers';
-import type { FrontSubMode } from './FrontDeskScreen';
+import type { FrontSubMode, FrontDeskPrefill } from './FrontDeskScreen';
 
 interface StayAndBookingEngineScreenProps {
   moduleId: 'stayOverview' | 'bookingEngine';
-  onNavigateModule: (mod: AdminModuleId, frontSubMode?: FrontSubMode) => void;
+  onNavigateModule: (
+    mod: AdminModuleId,
+    frontSubMode?: FrontSubMode,
+    prefill?: FrontDeskPrefill
+  ) => void;
 }
 
+import { addDaysIst, getTodayIst } from '../utils/reportingDates';
+
 function addDaysIso(baseIso: string, delta: number): string {
-  const dt = new Date(`${baseIso}T00:00:00`);
-  dt.setDate(dt.getDate() + delta);
-  return dt.toISOString().slice(0, 10);
+  return addDaysIst(baseIso, delta);
 }
 
 function shortDayLabel(iso: string): { day: string; date: string } {
@@ -50,16 +54,18 @@ export const StayAndBookingEngineScreen: React.FC<StayAndBookingEngineScreenProp
   moduleId,
   onNavigateModule,
 }) => {
-  const { state, hotelProfile } = usePms();
+  const { state, hotelProfile, updateRoomStatusOrRate } = usePms();
   const [rangeDays, setRangeDays] = useState<7 | 14>(7);
+  const [startOffset, setStartOffset] = useState<number>(0);
   const [stayTab, setStayTab] = useState<'timeline' | 'forecast'>('timeline');
   const [beTab, setBeTab] = useState<'overview' | 'rooms' | 'bookings'>('overview');
 
-  const todayIso = new Date().toISOString().slice(0, 10);
+  const todayIso = getTodayIst();
+  const windowStartIso = addDaysIso(todayIso, startOffset);
 
   const dateCols = useMemo(
-    () => Array.from({ length: rangeDays }, (_, i) => addDaysIso(todayIso, i)),
-    [todayIso, rangeDays]
+    () => Array.from({ length: rangeDays }, (_, i) => addDaysIso(windowStartIso, i)),
+    [windowStartIso, rangeDays]
   );
 
   const activeBookings = useMemo(
@@ -137,9 +143,29 @@ export const StayAndBookingEngineScreen: React.FC<StayAndBookingEngineScreenProp
             ))}
           </ScrollView>
 
-          {/* Range Selector + Quick New Booking */}
+          {/* Range Selector + Prev/Today/Next + Quick New Booking */}
           <View style={styles.toolbarRow}>
-            <View style={{ flexDirection: 'row', gap: 6 }}>
+            <View style={{ flexDirection: 'row', gap: 5, flexWrap: 'wrap', alignItems: 'center' }}>
+              <TouchableOpacity
+                onPress={() => setStartOffset((p) => p - rangeDays)}
+                style={styles.rangeChip}
+              >
+                <Text style={styles.rangeChipText}>←</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={() => setStartOffset(0)}
+                style={[styles.rangeChip, startOffset === 0 && styles.rangeChipActive]}
+              >
+                <Text style={[styles.rangeChipText, startOffset === 0 && styles.rangeChipTextActive]}>
+                  Today
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={() => setStartOffset((p) => p + rangeDays)}
+                style={styles.rangeChip}
+              >
+                <Text style={styles.rangeChipText}>→</Text>
+              </TouchableOpacity>
               {([7, 14] as const).map((d) => (
                 <TouchableOpacity
                   key={d}
@@ -149,13 +175,13 @@ export const StayAndBookingEngineScreen: React.FC<StayAndBookingEngineScreenProp
                   <Text
                     style={[styles.rangeChipText, rangeDays === d && styles.rangeChipTextActive]}
                   >
-                    {d} Days
+                    {d}D
                   </Text>
                 </TouchableOpacity>
               ))}
             </View>
             <TouchableOpacity
-              onPress={() => onNavigateModule('frontDesk', 'advance')}
+              onPress={() => onNavigateModule('frontDesk', 'checkin')}
               style={styles.goldBtn}
             >
               <Plus size={14} color={COLORS.espresso} />
@@ -271,7 +297,54 @@ export const StayAndBookingEngineScreen: React.FC<StayAndBookingEngineScreenProp
                           return (
                             <TouchableOpacity
                               key={iso}
-                              onPress={() => onNavigateModule('frontDesk', 'advance')}
+                              onPress={() => {
+                                if (isDirty) {
+                                  Alert.alert(
+                                    `Room ${rm.number} is Dirty`,
+                                    'Mark this room Clean / Available or book anyway?',
+                                    [
+                                      { text: 'Cancel', style: 'cancel' },
+                                      {
+                                        text: 'Mark Clean',
+                                        onPress: () => updateRoomStatusOrRate(rm.id, 'Available'),
+                                      },
+                                      {
+                                        text: 'Book Room',
+                                        onPress: () =>
+                                          onNavigateModule('frontDesk', 'checkin', {
+                                            roomNumber: rm.number,
+                                            checkInDate: iso,
+                                            checkOutDate: addDaysIso(iso, 1),
+                                            rate: Number(rm.rate || 0),
+                                            mode: iso === todayIso ? 'checkin' : 'advance',
+                                          }),
+                                      },
+                                    ]
+                                  );
+                                  return;
+                                }
+                                if (isBlocked) {
+                                  Alert.alert(
+                                    `Room ${rm.number} is Blocked`,
+                                    'Unblock this room so it becomes available for booking?',
+                                    [
+                                      { text: 'Keep Blocked', style: 'cancel' },
+                                      {
+                                        text: 'Unblock Room',
+                                        onPress: () => updateRoomStatusOrRate(rm.id, 'Available'),
+                                      },
+                                    ]
+                                  );
+                                  return;
+                                }
+                                onNavigateModule('frontDesk', 'checkin', {
+                                  roomNumber: rm.number,
+                                  checkInDate: iso,
+                                  checkOutDate: addDaysIso(iso, 1),
+                                  rate: Number(rm.rate || 0),
+                                  mode: iso === todayIso ? 'checkin' : 'advance',
+                                });
+                              }}
                               style={[
                                 styles.tapeCell,
                                 isBlocked
@@ -291,6 +364,11 @@ export const StayAndBookingEngineScreen: React.FC<StayAndBookingEngineScreenProp
                               >
                                 {isBlocked ? 'Blocked' : isDirty ? 'Dirty' : `₹${rm.rate || 0}`}
                               </Text>
+                              {!isBlocked && !isDirty && (
+                                <Text style={{ fontSize: 8.5, color: COLORS.emerald, textAlign: 'center', fontWeight: '700' }}>
+                                  + Book
+                                </Text>
+                              )}
                             </TouchableOpacity>
                           );
                         })}

@@ -16,7 +16,7 @@ import { DateFilterBar, matchesQuickDateFilter, QuickDateFilter } from '../compo
 import { formatMoney, normalizeBillSettings, r2 } from '../utils/billCalculator';
 
 interface Props {
-  moduleId: 'housekeeping' | 'pos' | 'inventory' | 'otaManager';
+  moduleId: 'housekeeping' | 'inventory' | 'otaManager';
 }
 
 export const ServiceStoreModulesScreen: React.FC<Props> = ({ moduleId }) => {
@@ -517,8 +517,8 @@ export const ServiceStoreModulesScreen: React.FC<Props> = ({ moduleId }) => {
     );
   }
 
-  // ---------------- 2. POS TERMINAL & FOOD ----------------
-  if (moduleId === 'pos') {
+  // ---------------- 2. POS TERMINAL & FOOD (superseded by dedicated PosScreen.tsx) ----------------
+  if ((moduleId as string) === 'pos') {
     const LEGACY_PLACEHOLDER_DISH = /^(prantha dish|beverages special|light special|heavy special)$/i;
     const cleanPosItems = state.posItems.filter(
       (it) => it && !LEGACY_PLACEHOLDER_DISH.test(String(it.name || '').trim())

@@ -18,8 +18,11 @@ import {
   OtaChannel,
   PettyCashRecord,
   PmsStateSnapshot,
+  PosCategory,
   PosItem,
   PosOrder,
+  PosOrderItem,
+  PosTable,
   Room,
   RoomStatus,
   StaffMember,
@@ -43,7 +46,9 @@ import {
   sendStaffCredentialsEmailApi,
   submitRenewalRequestApi,
   syncLiveHotelDataApi,
+  runNightAuditApi,
 } from '../api/directStayApi';
+import { getIstTimestamp, getTodayIst } from '../utils/reportingDates';
 import {
   BillCharge,
   BillPayment,
@@ -166,18 +171,80 @@ interface PmsContextValue {
     }>
   ) => Promise<{ createdCount: number; skippedDuplicates: string[] }>;
   createPosOrder: (input: {
+    orderType?: 'Dine In' | 'Takeaway' | 'Room Service' | string;
     roomNumber?: string;
+    tableNumber?: string;
+    bookingId?: string;
+    checkInId?: string;
+    pax?: number;
+    waiterName?: string;
     guestName?: string;
-    items: Array<{ itemId: string; name: string; quantity: number; price: number }>;
+    customerPhone?: string;
+    packagingCharge?: number;
+    pickupTime?: string;
+    items: Array<{
+      itemId: string;
+      name: string;
+      quantity: number;
+      price: number;
+      menuPrice?: number;
+      taxRate?: number;
+      variant?: string;
+      addons?: string[];
+      notes?: string;
+      kitchenStation?: string;
+    }>;
+    subtotal?: number;
+    discount?: number;
+    discountType?: 'Percent' | 'Fixed';
+    discountValue?: number;
+    taxAmount?: number;
+    gstRate?: number;
+    isWithoutGst?: boolean;
+    grandTotal?: number;
     postToRoom: boolean;
     paymentMethod: string;
-  }) => Promise<{ ok: boolean; error?: string }>;
+    paymentStatus?: string;
+    amountPaid?: number;
+    balanceDue?: number;
+    payments?: PosOrder['payments'];
+    kotStatus?: PosOrder['kotStatus'];
+    isOpenCheck?: boolean;
+    isHeld?: boolean;
+    instructions?: string;
+    priceOverrides?: PosOrder['priceOverrides'];
+    orderDate?: string;
+    orderTime?: string;
+  }) => Promise<{ ok: boolean; order?: PosOrder; error?: string }>;
+  updatePosOrder: (orderId: string, patch: Partial<PosOrder>) => Promise<{ ok: boolean; error?: string }>;
+  deletePosOrder: (orderId: string) => Promise<{ ok: boolean; error?: string }>;
   addPosMenuItem: (input: {
     name: string;
     category: string;
     subcategory?: string;
     price: number;
   }) => Promise<void>;
+  upsertPosMenuItem: (item: PosItem) => Promise<{ ok: boolean; error?: string }>;
+  deletePosMenuItem: (itemId: string) => Promise<{ ok: boolean; error?: string }>;
+  updateAllPosMenuItems: (items: PosItem[]) => Promise<{ ok: boolean; error?: string }>;
+  savePosCategories: (categories: PosCategory[]) => Promise<{ ok: boolean; error?: string }>;
+  savePosTables: (tables: PosTable[]) => Promise<{ ok: boolean; error?: string }>;
+  savePosAdvanceBookings: (bookings: any[]) => Promise<{ ok: boolean; error?: string }>;
+  assignRoomToBooking: (bookingId: string, roomNumber: string) => Promise<{ ok: boolean; error?: string }>;
+  recordStayPayment: (input: {
+    bookingId: string;
+    amount: number;
+    paymentMethod: string;
+    notes?: string;
+  }) => Promise<{ ok: boolean; error?: string }>;
+  saveNightAuditClosing: (input: {
+    date: string;
+    actualCash: number;
+    expectedCash: number;
+    upiCollected?: number;
+    expensesTotal?: number;
+    notes?: string;
+  }) => Promise<{ ok: boolean; error?: string }>;
   markHousekeepingTaskStatus: (logId: string, status: string, roomNumber: string) => Promise<void>;
   addHousekeepingTask: (input: {
     roomNumber: string;
@@ -275,7 +342,8 @@ interface PmsContextValue {
   transferGuestRoom: (
     bookingId: string,
     newRoomNumber: string,
-    newRate?: number
+    newRate?: number,
+    keepOriginalRate?: boolean
   ) => Promise<{ ok: boolean; error?: string }>;
   extendGuestStay: (
     bookingId: string,
@@ -326,8 +394,11 @@ const EMPTY_STATE: PmsStateSnapshot = {
   invoices: [],
   posItems: [],
   posCategories: [],
+  posTables: [],
   posOrders: [],
   posAdvanceBookings: [],
+  roomBlocks: [],
+  handovers: [],
   cleaningLogs: [],
   laundryOrders: [],
   lostAndFound: [],
@@ -435,7 +506,7 @@ export const PmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         ? Array.from(new Set(input.roomNumbers.filter(Boolean)))
         : [input.roomNumber];
     const nights = calcNights(input.checkInDate, input.checkOutDate);
-    const todayStr = new Date().toISOString().slice(0, 10);
+    const todayStr = getTodayIst();
     const totalRoomsCount = Math.max(1, selectedRooms.length);
     const perRoomDiscount = r2((Math.max(0, Number(input.discount) || 0)) / totalRoomsCount);
     const perRoomAdvance = r2((Math.max(0, Number(input.advanceAmount) || 0)) / totalRoomsCount);
@@ -890,7 +961,7 @@ export const PmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const targetId = bkg?.id || chk!.bookingId || chk!.id;
     const roomNumber = chk?.roomNumber || bkg?.roomNumber || '';
     const guestName = chk?.guestName || bkg?.guestName || 'Guest';
-    const todayStr = new Date().toISOString().slice(0, 10);
+    const todayStr = getTodayIst();
 
     const existingPrimaryInv = state.invoices.find(
       (inv) => inv.bookingId === targetId && !inv.isSeparateInvoice
@@ -1234,7 +1305,7 @@ export const PmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const settings = normalizeBillSettings(hotelProfile);
     const existingForBooking = state.invoices.filter((inv) => inv.bookingId === targetId);
     const isSeparate = existingForBooking.length > 0;
-    const todayStr = new Date().toISOString().slice(0, 10);
+    const todayStr = getTodayIst();
 
     const scopedBkg = !input.includeServices && bkg ? { ...bkg, otherServices: [] } : bkg;
     const scopedChk =
@@ -1448,57 +1519,179 @@ export const PmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!session) return { ok: false, error: 'Not authenticated' };
     if (input.items.length === 0) return { ok: false, error: 'Cart is empty' };
     const settings = normalizeBillSettings(hotelProfile);
-    const subtotal = r2(input.items.reduce((s, i) => s + i.price * i.quantity, 0));
-    const taxAmt = r2((subtotal * settings.foodGstRate) / 100);
-    const totalAmount = r2(subtotal + taxAmt);
+    const itemsSubtotal = r2(input.items.reduce((s, i) => s + i.price * i.quantity, 0));
+    const packaging = r2(Math.max(0, Number(input.packagingCharge || 0)));
+    const subtotal = input.subtotal !== undefined ? r2(input.subtotal) : r2(itemsSubtotal + packaging);
+    const discount = r2(Math.max(0, Number(input.discount || 0)));
+    const isWithoutGst = Boolean(input.isWithoutGst);
+    const gstRate = isWithoutGst ? 0 : Number(input.gstRate ?? settings.foodGstRate ?? 5);
+    const taxAmt =
+      input.taxAmount !== undefined
+        ? r2(input.taxAmount)
+        : isWithoutGst
+        ? 0
+        : r2((Math.max(0, subtotal - discount) * gstRate) / 100);
+    const totalAmount =
+      input.grandTotal !== undefined
+        ? r2(input.grandTotal)
+        : r2(Math.max(0, subtotal - discount) + taxAmt);
+
+    const resolvedOrderType =
+      input.orderType || (input.postToRoom ? 'Room Service' : input.tableNumber ? 'Dine In' : 'Takeaway');
     const rmTrim = (input.roomNumber || '').trim();
-    const activeChk = input.postToRoom && rmTrim
-      ? state.checkins.find((c) => String(c.roomNumber) === rmTrim && c.status !== 'Checked Out')
-      : undefined;
-    const activeBkg = input.postToRoom && rmTrim
-      ? state.bookings.find(
-          (b) =>
-            (activeChk && b.id === activeChk.bookingId) ||
-            (String(b.roomNumber) === rmTrim &&
-              (b.isCheckedIn || b.status === 'Checked In') &&
-              !b.isCompleted &&
-              b.status !== 'Checked Out')
-        )
-      : undefined;
+    const activeChk =
+      resolvedOrderType === 'Room Service' && rmTrim
+        ? state.checkins.find(
+            (c) =>
+              (input.checkInId && c.id === input.checkInId) ||
+              (String(c.roomNumber) === rmTrim && c.status !== 'Checked Out')
+          )
+        : undefined;
+    const activeBkg =
+      resolvedOrderType === 'Room Service'
+        ? state.bookings.find(
+            (b) =>
+              (input.bookingId && b.id === input.bookingId) ||
+              (activeChk && b.id === activeChk.bookingId) ||
+              (rmTrim &&
+                String(b.roomNumber) === rmTrim &&
+                (b.isCheckedIn || b.status === 'Checked In') &&
+                !b.isCompleted &&
+                b.status !== 'Checked Out')
+          )
+        : undefined;
+
     const nowIso = new Date().toISOString();
-    const todayStr = nowIso.slice(0, 10);
+    const todayStr = input.orderDate && /^\d{4}-\d{2}-\d{2}$/.test(input.orderDate)
+      ? input.orderDate
+      : getTodayIst();
+    const istTime = input.orderTime || getIstTimestamp().slice(11, 16);
+    const seqSuffix = Date.now().toString().slice(-5);
+    const amountPaid =
+      input.amountPaid !== undefined
+        ? r2(input.amountPaid)
+        : input.postToRoom || input.isHeld || input.isOpenCheck
+        ? 0
+        : totalAmount;
+    const balanceDue =
+      input.balanceDue !== undefined
+        ? r2(Math.max(0, input.balanceDue))
+        : input.postToRoom
+        ? totalAmount
+        : r2(Math.max(0, totalAmount - amountPaid));
+    const payStatus =
+      input.paymentStatus ||
+      (input.postToRoom
+        ? 'Unpaid (Room Folio)'
+        : input.isHeld || input.isOpenCheck
+        ? amountPaid > 0
+          ? 'Partially Paid'
+          : 'Unpaid'
+        : balanceDue <= 0.5
+        ? 'Paid'
+        : amountPaid > 0.5
+        ? 'Partially Paid'
+        : 'Unpaid');
+
+    const orderItems: PosOrderItem[] = input.items.map((it) => ({
+      itemId: it.itemId,
+      name: it.name,
+      itemName: it.name,
+      quantity: it.quantity,
+      qty: it.quantity,
+      price: r2(it.price),
+      menuPrice: it.menuPrice !== undefined ? r2(it.menuPrice) : r2(it.price),
+      total: r2(it.price * it.quantity),
+      taxRate: it.taxRate ?? gstRate,
+      variant: it.variant,
+      addons: it.addons,
+      notes: it.notes,
+      kitchenStation: it.kitchenStation || 'Main Kitchen',
+      itemStatus: 'Pending',
+    }));
+
     const newOrder: PosOrder = {
       id: `POS-${Date.now().toString().slice(-6)}`,
-      orderNumber: `KOT-${Date.now().toString().slice(-5)}`,
+      orderNumber: `KOT-${seqSuffix}`,
+      kotNumber: `KOT-${seqSuffix}`,
       hotelId: session.hotelId,
-      bookingId: activeBkg?.id || activeChk?.bookingId || undefined,
-      checkInId: activeChk?.id || undefined,
-      orderType: input.postToRoom ? 'Room Service' : 'Dine In',
-      roomNumber: rmTrim,
+      bookingId: input.bookingId || activeBkg?.id || activeChk?.bookingId || undefined,
+      checkInId: input.checkInId || activeChk?.id || undefined,
+      checkinId: input.checkInId || activeChk?.id || undefined,
+      orderType: resolvedOrderType,
+      roomNumber: rmTrim || undefined,
+      tableNumber: input.tableNumber?.trim() || undefined,
+      tableNo: input.tableNumber?.trim() || undefined,
+      pax: input.pax,
+      waiterName: input.waiterName?.trim() || undefined,
       guestName:
-        input.guestName || activeChk?.guestName || activeBkg?.guestName || 'Walk-in Diner',
-      items: input.items.map((it) => ({
-        itemId: it.itemId,
-        name: it.name,
-        itemName: it.name,
-        quantity: it.quantity,
-        price: it.price,
-        total: r2(it.price * it.quantity),
-      })),
+        input.guestName?.trim() ||
+        activeChk?.guestName ||
+        activeBkg?.guestName ||
+        (resolvedOrderType === 'Takeaway' ? 'Takeaway Guest' : 'Walk-in Diner'),
+      customerName:
+        input.guestName?.trim() || activeChk?.guestName || activeBkg?.guestName || 'Walk-in Diner',
+      customerPhone: input.customerPhone?.trim() || undefined,
+      items: orderItems,
       subtotal,
+      discount,
+      discountType: input.discountType,
+      discountValue: input.discountValue,
+      packagingCharge: packaging > 0 ? packaging : undefined,
+      pickupTime: input.pickupTime?.trim() || undefined,
       taxAmount: taxAmt,
       gstAmount: taxAmt,
+      gstRate,
+      isWithoutGst,
       totalAmount,
       grandTotal: totalAmount,
       postToRoomBill: input.postToRoom,
-      paymentStatus: input.postToRoom ? 'Unpaid' : 'Paid',
-      paymentMethod: input.postToRoom ? 'Room Folio' : input.paymentMethod || 'UPI',
-      status: 'Completed',
+      isPaid: payStatus === 'Paid',
+      amountPaid,
+      balanceDue,
+      paymentStatus: payStatus,
+      paymentMethod: input.postToRoom ? 'Room Charge' : input.paymentMethod || 'Cash',
+      payments:
+        input.payments ||
+        (!input.postToRoom && amountPaid > 0
+          ? [{ id: `PPAY-${Date.now()}`, method: input.paymentMethod || 'Cash', amount: amountPaid, date: todayStr }]
+          : []),
+      status: input.isHeld
+        ? 'Held'
+        : input.isOpenCheck
+        ? 'Open'
+        : input.kotStatus === 'Served'
+        ? 'Completed'
+        : 'KOT Sent',
+      kotStatus: input.isHeld ? undefined : input.kotStatus || 'KOT Sent',
+      isOpenCheck: Boolean(input.isOpenCheck),
+      isHeld: Boolean(input.isHeld),
+      instructions: input.instructions?.trim() || undefined,
+      priceOverrides: input.priceOverrides,
       date: todayStr,
       createdAt: nowIso,
-      dateTime: nowIso.slice(0, 16).replace('T', ' '),
+      dateTime: `${todayStr} ${istTime}`,
     };
+
     const nextOrders = [newOrder, ...state.posOrders];
+    setState((prev) => ({ ...prev, posOrders: nextOrders }));
+    const res = await syncLiveHotelDataApi(session, { posOrders: nextOrders });
+    return res.ok ? { ok: true, order: newOrder } : { ok: false, error: res.error };
+  };
+
+  const updatePosOrder: PmsContextValue['updatePosOrder'] = async (orderId, patch) => {
+    if (!session) return { ok: false, error: 'Not authenticated' };
+    const nextOrders = state.posOrders.map((o) =>
+      o.id === orderId ? { ...o, ...patch } : o
+    );
+    setState((prev) => ({ ...prev, posOrders: nextOrders }));
+    const res = await syncLiveHotelDataApi(session, { posOrders: nextOrders });
+    return res.ok ? { ok: true } : { ok: false, error: res.error };
+  };
+
+  const deletePosOrder: PmsContextValue['deletePosOrder'] = async (orderId) => {
+    if (!session) return { ok: false, error: 'Not authenticated' };
+    const nextOrders = state.posOrders.filter((o) => o.id !== orderId);
     setState((prev) => ({ ...prev, posOrders: nextOrders }));
     const res = await syncLiveHotelDataApi(session, { posOrders: nextOrders });
     return res.ok ? { ok: true } : { ok: false, error: res.error };
@@ -1512,13 +1705,78 @@ export const PmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       name: input.name.trim(),
       category: input.category.trim() || 'Main Course',
       subcategory: input.subcategory?.trim() || undefined,
+      subCategory: input.subcategory?.trim() || undefined,
       price: Number(input.price) || 150,
       isVeg: true,
       isAvailable: true,
+      available: true,
+      isActive: true,
+      kitchenStation: 'Main Kitchen',
+      prepTime: 15,
     };
     const nextItems = [...state.posItems, item];
     setState((prev) => ({ ...prev, posItems: nextItems }));
     await syncLiveHotelDataApi(session, { posItems: nextItems });
+  };
+
+  const upsertPosMenuItem: PmsContextValue['upsertPosMenuItem'] = async (item) => {
+    if (!session) return { ok: false, error: 'Not authenticated' };
+    const normalized: PosItem = {
+      ...item,
+      hotelId: item.hotelId || session.hotelId,
+      subcategory: item.subCategory || item.subcategory,
+      subCategory: item.subCategory || item.subcategory,
+      isAvailable: item.available !== false && item.isAvailable !== false,
+      available: item.available !== false && item.isAvailable !== false,
+      isActive: item.isActive !== false,
+    };
+    const exists = state.posItems.some((m) => m.id === normalized.id);
+    const nextItems = exists
+      ? state.posItems.map((m) => (m.id === normalized.id ? normalized : m))
+      : [normalized, ...state.posItems];
+    setState((prev) => ({ ...prev, posItems: nextItems }));
+    const res = await syncLiveHotelDataApi(session, { posItems: nextItems });
+    return res.ok ? { ok: true } : { ok: false, error: res.error };
+  };
+
+  const deletePosMenuItem: PmsContextValue['deletePosMenuItem'] = async (itemId) => {
+    if (!session) return { ok: false, error: 'Not authenticated' };
+    const nextItems = state.posItems.filter((m) => m.id !== itemId);
+    setState((prev) => ({ ...prev, posItems: nextItems }));
+    const res = await syncLiveHotelDataApi(session, { posItems: nextItems });
+    return res.ok ? { ok: true } : { ok: false, error: res.error };
+  };
+
+  const updateAllPosMenuItems: PmsContextValue['updateAllPosMenuItems'] = async (items) => {
+    if (!session) return { ok: false, error: 'Not authenticated' };
+    const nextItems = items.map((m) => ({ ...m, hotelId: m.hotelId || session.hotelId }));
+    setState((prev) => ({ ...prev, posItems: nextItems }));
+    const res = await syncLiveHotelDataApi(session, { posItems: nextItems });
+    return res.ok ? { ok: true } : { ok: false, error: res.error };
+  };
+
+  const savePosCategories: PmsContextValue['savePosCategories'] = async (categories) => {
+    if (!session) return { ok: false, error: 'Not authenticated' };
+    const nextCats = categories.map((c) => ({ ...c, hotelId: c.hotelId || session.hotelId }));
+    setState((prev) => ({ ...prev, posCategories: nextCats }));
+    const res = await syncLiveHotelDataApi(session, { posCategories: nextCats });
+    return res.ok ? { ok: true } : { ok: false, error: res.error };
+  };
+
+  const savePosTables: PmsContextValue['savePosTables'] = async (tables) => {
+    if (!session) return { ok: false, error: 'Not authenticated' };
+    const nextTables = tables.map((t) => ({ ...t, hotelId: t.hotelId || session.hotelId }));
+    setState((prev) => ({ ...prev, posTables: nextTables }));
+    const res = await syncLiveHotelDataApi(session, { posTables: nextTables });
+    return res.ok ? { ok: true } : { ok: false, error: res.error };
+  };
+
+  const savePosAdvanceBookings: PmsContextValue['savePosAdvanceBookings'] = async (bookingsList) => {
+    if (!session) return { ok: false, error: 'Not authenticated' };
+    const next = bookingsList.map((b) => ({ ...b, hotelId: b.hotelId || session.hotelId }));
+    setState((prev) => ({ ...prev, posAdvanceBookings: next }));
+    const res = await syncLiveHotelDataApi(session, { posAdvanceBookings: next });
+    return res.ok ? { ok: true } : { ok: false, error: res.error };
   };
 
   const undoCheckout: PmsContextValue['undoCheckout'] = async (invoiceId, reason) => {
@@ -1533,7 +1791,7 @@ export const PmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
 
     const nowIso = new Date().toISOString();
-    const todayStr = nowIso.slice(0, 10);
+    const todayStr = getTodayIst();
     const nowDate = new Date();
     const fyStart = nowDate.getMonth() >= 3 ? nowDate.getFullYear() : nowDate.getFullYear() - 1;
     const fyLabel = `${fyStart}-${String((fyStart + 1) % 100).padStart(2, '0')}`;
@@ -1681,7 +1939,7 @@ export const PmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const addHousekeepingTask: PmsContextValue['addHousekeepingTask'] = async (input) => {
     if (!session) return;
-    const todayStr = new Date().toISOString().slice(0, 10);
+    const todayStr = getTodayIst();
     const task: HousekeepingLog = {
       id: `HK-${Date.now().toString().slice(-6)}`,
       hotelId: session.hotelId,
@@ -1698,7 +1956,7 @@ export const PmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const addLaundryOrder: PmsContextValue['addLaundryOrder'] = async (input) => {
     if (!session) return;
-    const todayStr = new Date().toISOString().slice(0, 10);
+    const todayStr = getTodayIst();
     const rmTrim = input.roomNumber.trim();
     const activeChk = state.checkins.find(
       (c) => String(c.roomNumber) === rmTrim && c.status !== 'Checked Out'
@@ -1737,7 +1995,7 @@ export const PmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const addLostFoundItem: PmsContextValue['addLostFoundItem'] = async (input) => {
     if (!session) return;
-    const todayStr = new Date().toISOString().slice(0, 10);
+    const todayStr = getTodayIst();
     const rec: LostFoundItem = {
       id: `LF-${Date.now().toString().slice(-6)}`,
       hotelId: session.hotelId,
@@ -1786,7 +2044,7 @@ export const PmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const addInventoryPurchase: PmsContextValue['addInventoryPurchase'] = async (input) => {
     if (!session) return;
-    const todayStr = new Date().toISOString().slice(0, 10);
+    const todayStr = getTodayIst();
     const po: InventoryPurchase = {
       id: `PO-${Date.now().toString().slice(-6)}`,
       poNumber: `PO-${Date.now().toString().slice(-4)}`,
@@ -1850,7 +2108,7 @@ export const PmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const addExpenseEntry: PmsContextValue['addExpenseEntry'] = async (input) => {
     if (!session) return;
-    const todayStr = new Date().toISOString().slice(0, 10);
+    const todayStr = getTodayIst();
     const newExp: Expense = {
       id: `EXP-${Date.now().toString().slice(-6)}`,
       expenseNo: `EXP-${Date.now().toString().slice(-5)}`,
@@ -1872,7 +2130,7 @@ export const PmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const addPettyCashEntry: PmsContextValue['addPettyCashEntry'] = async (input) => {
     if (!session) return;
-    const todayStr = new Date().toISOString().slice(0, 10);
+    const todayStr = getTodayIst();
     const entry: PettyCashRecord = {
       id: `PC-${Date.now().toString().slice(-6)}`,
       hotelId: session.hotelId,
@@ -1889,7 +2147,7 @@ export const PmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const addFinanceVoucher: PmsContextValue['addFinanceVoucher'] = async (input) => {
     if (!session) return;
-    const todayStr = new Date().toISOString().slice(0, 10);
+    const todayStr = getTodayIst();
     const v: FinanceVoucher = {
       id: `VCH-${Date.now().toString().slice(-6)}`,
       voucherNo: `VCH-${Date.now().toString().slice(-4)}`,
@@ -1908,7 +2166,7 @@ export const PmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const addDailyClosing: PmsContextValue['addDailyClosing'] = async (input) => {
     if (!session) return;
-    const todayStr = new Date().toISOString().slice(0, 10);
+    const todayStr = getTodayIst();
     const dc: DailyClosing = {
       id: `CLS-${Date.now().toString().slice(-6)}`,
       hotelId: session.hotelId,
@@ -1954,7 +2212,7 @@ export const PmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const settings = normalizeBillSettings(hotelProfile);
     const rmTrim = input.roomNumber.trim();
     const nowIso = new Date().toISOString();
-    const todayStr = nowIso.slice(0, 10);
+    const todayStr = getTodayIst();
 
     const activeChk = input.checkInId
       ? state.checkins.find((c) => c.id === input.checkInId)
@@ -2025,7 +2283,7 @@ export const PmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     amount
   ) => {
     if (!session || !serviceName.trim()) return;
-    const todayStr = new Date().toISOString().slice(0, 10);
+    const todayStr = getTodayIst();
     const cleanAmt = Math.max(0, Number(amount) || 0);
     const item: WaterBottleLog = {
       id: `SRV-${Date.now().toString().slice(-6)}`,
@@ -2153,10 +2411,166 @@ export const PmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return { ok: true };
   };
 
+  const assignRoomToBooking: PmsContextValue['assignRoomToBooking'] = async (
+    bookingId,
+    roomNumber
+  ) => {
+    if (!session) return { ok: false, error: 'Not authenticated' };
+    const target = state.bookings.find((b) => b.id === bookingId);
+    if (!target) return { ok: false, error: 'Booking not found' };
+    const destRoom = state.rooms.find((r) => String(r.number) === String(roomNumber));
+    if (!destRoom) return { ok: false, error: `Room ${roomNumber} not found` };
+
+    const nextBookings = state.bookings.map((b) =>
+      b.id === bookingId
+        ? {
+            ...b,
+            roomNumber: destRoom.number,
+            roomNumbers: [destRoom.number],
+            roomType: destRoom.category || b.roomType,
+          }
+        : b
+    );
+    const nextRooms = state.rooms.map((r) =>
+      String(r.number) === String(destRoom.number) && r.status === 'Available'
+        ? { ...r, status: 'Reserved' as RoomStatus }
+        : r
+    );
+    const nextAudits = [
+      {
+        id: `AUD-${Date.now()}`,
+        hotelId: session.hotelId,
+        action: 'Room Assigned',
+        performedBy: session.username,
+        details: `Assigned Room ${destRoom.number} to ${target.guestName} (${target.bookingNo || target.id})`,
+        dateTime: new Date().toISOString(),
+      },
+      ...state.auditLogs,
+    ];
+    setState((prev) => ({
+      ...prev,
+      bookings: nextBookings,
+      rooms: nextRooms,
+      auditLogs: nextAudits,
+    }));
+    const res = await syncLiveHotelDataApi(session, {
+      bookings: nextBookings,
+      rooms: nextRooms,
+      auditLogs: nextAudits,
+    });
+    return res.ok ? { ok: true } : { ok: false, error: res.error };
+  };
+
+  const recordStayPayment: PmsContextValue['recordStayPayment'] = async (input) => {
+    if (!session) return { ok: false, error: 'Not authenticated' };
+    const amt = r2(Math.max(0, Number(input.amount) || 0));
+    if (amt <= 0) return { ok: false, error: 'Enter a valid amount greater than ₹0.' };
+    const todayStr = getTodayIst();
+    const payEntry = {
+      id: `PAY-MAN-${Date.now()}`,
+      amount: amt,
+      paymentMethod: input.paymentMethod || 'UPI',
+      method: input.paymentMethod || 'UPI',
+      date: todayStr,
+      dateTime: getIstTimestamp(),
+      notes: input.notes?.trim() || 'Bill Receipt',
+    };
+    const nextBookings = state.bookings.map((b) => {
+      if (b.id !== input.bookingId) return b;
+      const nextPaid = r2(Number(b.amountPaid ?? b.advanceAmount ?? 0) + amt);
+      const nextDue = r2(Math.max(0, Number(b.totalPayable || 0) - nextPaid));
+      return {
+        ...b,
+        amountPaid: nextPaid,
+        dueAmount: nextDue,
+        payments: [...(Array.isArray(b.payments) ? b.payments : []), payEntry],
+      };
+    });
+    const nextCheckins = state.checkins.map((c) => {
+      if (c.bookingId !== input.bookingId && c.id !== input.bookingId) return c;
+      return {
+        ...c,
+        payments: [...(Array.isArray(c.payments) ? c.payments : []), payEntry],
+      };
+    });
+    setState((prev) => ({ ...prev, bookings: nextBookings, checkins: nextCheckins }));
+    const res = await syncLiveHotelDataApi(session, {
+      bookings: nextBookings,
+      checkins: nextCheckins,
+    });
+    return res.ok ? { ok: true } : { ok: false, error: res.error };
+  };
+
+  const saveNightAuditClosing: PmsContextValue['saveNightAuditClosing'] = async (input) => {
+    if (!session) return { ok: false, error: 'Not authenticated' };
+    const auditDate = input.date || getTodayIst();
+    const dispatchNightEmail = () => {
+      const ownerEmail = String(hotelProfile?.emailAddress || hotelProfile?.email || '').trim();
+      if (!isValidEmail(ownerEmail)) return;
+      const occRooms = state.rooms.filter((r) => r.status === 'Occupied').length;
+      const totRooms = Math.max(1, state.rooms.length);
+      const diff = r2(input.actualCash - input.expectedCash);
+      void sendNightAuditSummaryEmailApi(session, {
+        hotelName: hotelProfile?.name || 'DirectStay Hotel',
+        date: auditDate,
+        closedBy: session.username,
+        occupancyPct: Math.round((occRooms / totRooms) * 100),
+        occupiedRooms: occRooms,
+        totalRooms: state.rooms.length,
+        openingCash: 0,
+        roomCashIn: r2(input.actualCash),
+        posCashIn: 0,
+        cashExpensesOut: r2(input.expensesTotal || 0),
+        expectedClosing: r2(input.expectedCash),
+        physicalCounted: r2(input.actualCash),
+        discrepancy: diff,
+        upiCollected: r2(input.upiCollected || 0),
+        status: Math.abs(diff) < 1 ? 'Balanced' : diff > 0 ? 'Excess Cash' : 'Cash Shortage',
+        recipientEmail: ownerEmail,
+      });
+    };
+    const apiRes = await runNightAuditApi(session, {
+      date: auditDate,
+      actualCash: r2(input.actualCash),
+      notes: input.notes,
+    });
+    if (apiRes.ok && Array.isArray(apiRes.data?.dailyClosings)) {
+      setState((prev) => ({
+        ...prev,
+        dailyClosings: apiRes.data.dailyClosings,
+      }));
+      dispatchNightEmail();
+      return { ok: true };
+    }
+    const closing: DailyClosing & Record<string, any> = {
+      id: `NA-${Date.now().toString().slice(-6)}`,
+      hotelId: session.hotelId,
+      date: auditDate,
+      shift: 'Night Audit',
+      cashCollected: r2(input.actualCash),
+      closingCashActual: r2(input.actualCash),
+      closingCashSystem: r2(input.expectedCash),
+      discrepancy: r2(input.actualCash - input.expectedCash),
+      upiCollected: r2(input.upiCollected || 0),
+      expensesTotal: r2(input.expensesTotal || 0),
+      closedBy: session.username || 'Admin',
+      notes: input.notes?.trim() || 'Night Audit Business Day Closed',
+    };
+    const nextClosings = [
+      closing,
+      ...state.dailyClosings.filter((dc) => !(dc.date === auditDate && dc.shift === 'Night Audit')),
+    ];
+    setState((prev) => ({ ...prev, dailyClosings: nextClosings }));
+    const res = await syncLiveHotelDataApi(session, { dailyClosings: nextClosings });
+    if (res.ok) dispatchNightEmail();
+    return res.ok ? { ok: true } : { ok: false, error: res.error };
+  };
+
   const transferGuestRoom: PmsContextValue['transferGuestRoom'] = async (
     bookingId,
     newRoomNumber,
-    newRate
+    newRate,
+    keepOriginalRate = true
   ) => {
     if (!session) return { ok: false, error: 'Not authenticated' };
     const target = state.bookings.find((b) => b.id === bookingId);
@@ -2182,7 +2596,7 @@ export const PmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             ...c,
             roomNumber: destRoom.number,
             roomType: destRoom.category || c.roomType,
-            roomRate: resolvedRate > 0 ? resolvedRate : c.roomRate,
+            roomRate: keepOriginalRate ? c.roomRate : resolvedRate > 0 ? resolvedRate : c.roomRate,
           }
         : c
     );
@@ -2272,7 +2686,7 @@ export const PmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       paymentMode: input.paymentMode || 'Cash',
       paymentMethod: input.paymentMode || 'Cash',
       notes: input.notes?.trim() || '',
-      date: new Date().toISOString().slice(0, 10),
+      date: getTodayIst(),
       status: 'Completed',
     };
     const next = [item, ...state.ownerPayments];
@@ -2289,7 +2703,7 @@ export const PmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       title: input.title.trim(),
       amount: r2(Number(input.amount) || 0),
       paymentMode: input.paymentMode || 'Cash',
-      date: new Date().toISOString().slice(0, 10),
+      date: getTodayIst(),
       status: 'Paid',
     };
     const next = [item, ...state.reimbursements];
@@ -2316,8 +2730,8 @@ export const PmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       hotelId: session.hotelId,
       guestName: input.guestName.trim(),
       phone: input.phone.trim(),
-      eventDate: input.eventDate || new Date().toISOString().slice(0, 10),
-      bookingDate: new Date().toISOString().slice(0, 10),
+      eventDate: input.eventDate || getTodayIst(),
+      bookingDate: getTodayIst(),
       guestsCount: Math.max(1, Number(input.guestsCount) || 1),
       menuSummary: input.menuSummary.trim() || 'Custom F&B Order',
       totalAmount: tot,
@@ -2379,7 +2793,18 @@ export const PmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         addRoomEntity,
         addBulkRooms,
         createPosOrder,
+        updatePosOrder,
+        deletePosOrder,
         addPosMenuItem,
+        upsertPosMenuItem,
+        deletePosMenuItem,
+        updateAllPosMenuItems,
+        savePosCategories,
+        savePosTables,
+        savePosAdvanceBookings,
+        assignRoomToBooking,
+        recordStayPayment,
+        saveNightAuditClosing,
         markHousekeepingTaskStatus,
         addHousekeepingTask,
         addLaundryOrder,

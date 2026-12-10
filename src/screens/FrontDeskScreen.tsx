@@ -54,6 +54,8 @@ import {
 import { renderGrcHtml, renderInvoiceHtml } from '../utils/printTemplates';
 import { mobilePrint } from '../utils/mobilePrint';
 
+import { getTodayIst, getTomorrowIst } from '../utils/reportingDates';
+
 export type FrontSubMode =
   | 'advance'
   | 'reservations'
@@ -67,14 +69,29 @@ export type FrontSubMode =
   | 'services'
   | 'cform';
 
+export interface FrontDeskPrefill {
+  roomNumber?: string;
+  checkInDate?: string;
+  checkOutDate?: string;
+  rate?: number;
+  mode?: FrontSubMode;
+  bookingId?: string;
+  guestName?: string;
+  mobile?: string;
+  email?: string;
+  nonce?: number;
+}
+
 interface FrontDeskScreenProps {
   initialSubMode?: FrontSubMode;
   initialNavTick?: number;
+  prefillBooking?: FrontDeskPrefill;
 }
 
 export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
   initialSubMode,
   initialNavTick,
+  prefillBooking,
 }) => {
   const {
     state,
@@ -103,10 +120,8 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
   const billSettings = normalizeBillSettings(hotelProfile);
   const defaultGst = billSettings.roomGstRate;
 
-  const todayStr = new Date().toISOString().slice(0, 10);
-  const tomorrowDate = new Date();
-  tomorrowDate.setDate(tomorrowDate.getDate() + 1);
-  const tomorrowStr = tomorrowDate.toISOString().slice(0, 10);
+  const todayStr = getTodayIst();
+  const tomorrowStr = getTomorrowIst();
 
   const availableRooms = state.rooms.filter(
     (r) => r.status === 'Available' || r.status === 'Clean' || r.status === 'Reserved'
@@ -184,6 +199,25 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
   const [customAddonAmt, setCustomAddonAmt] = useState('');
 
   const [paymentMethod, setPaymentMethod] = useState('UPI');
+
+  useEffect(() => {
+    if (!prefillBooking) return;
+    if (prefillBooking.mode) setSubMode(prefillBooking.mode);
+    if (prefillBooking.roomNumber) {
+      setRoomNumber(prefillBooking.roomNumber);
+      setSelectedBulkRooms([prefillBooking.roomNumber]);
+      setBulkMode(false);
+    }
+    if (prefillBooking.checkInDate) setCheckInDate(prefillBooking.checkInDate);
+    if (prefillBooking.checkOutDate) setCheckOutDate(prefillBooking.checkOutDate);
+    if (prefillBooking.rate && prefillBooking.rate > 0) {
+      setRatePerNight(String(prefillBooking.rate));
+    }
+    if (prefillBooking.bookingId) setLinkedBookingId(prefillBooking.bookingId);
+    if (prefillBooking.guestName) setGuestName(prefillBooking.guestName);
+    if (prefillBooking.mobile) setMobile(prefillBooking.mobile);
+    if (prefillBooking.email) setEmail(prefillBooking.email);
+  }, [prefillBooking, initialNavTick]);
   const [selectedServiceIds, setSelectedServiceIds] = useState<string[]>([]);
   const [newSrvName, setNewSrvName] = useState('');
   const [newSrvPrice, setNewSrvPrice] = useState('300');

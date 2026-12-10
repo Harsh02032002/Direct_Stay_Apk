@@ -14,13 +14,16 @@ import { Menu, Bell, RefreshCw, LogOut, MessageCircle } from 'lucide-react-nativ
 import { openWhatsAppSafe } from './src/utils/iosPlatformHelpers';
 import { PmsProvider, usePms } from './src/context/PmsContext';
 import { AdminLoginScreen } from './src/screens/AdminLoginScreen';
-import { DashboardScreen } from './src/screens/DashboardScreen';
-import { FrontDeskScreen, FrontSubMode } from './src/screens/FrontDeskScreen';
+import { DashboardScreen, PosRoomServiceTarget } from './src/screens/DashboardScreen';
+import { FrontDeskScreen, FrontSubMode, FrontDeskPrefill } from './src/screens/FrontDeskScreen';
 import { RoomsScreen } from './src/screens/RoomsScreen';
 import { InvoicesScreen } from './src/screens/InvoicesScreen';
+import { PosScreen } from './src/screens/PosScreen';
+import { ReportsScreen } from './src/screens/ReportsScreen';
 import { ServiceStoreModulesScreen } from './src/screens/ServiceStoreModulesScreen';
 import { FinanceGovernanceModulesScreen } from './src/screens/FinanceGovernanceModulesScreen';
 import { StayAndBookingEngineScreen } from './src/screens/StayAndBookingEngineScreen';
+import type { ReportViewId } from './src/utils/reportsEngine';
 import { BottomTabBar } from './src/components/BottomTabBar';
 import { ALL_ADMIN_MODULES, ModulesDrawerModal } from './src/components/ModulesDrawerModal';
 import { AdminModuleId } from './src/types/pms';
@@ -42,15 +45,39 @@ const AdminMobileShell: React.FC = () => {
 
   const [activeModule, setActiveModule] = useState<AdminModuleId>('dashboard');
   const [frontSubMode, setFrontSubMode] = useState<FrontSubMode>('checkin');
+  const [frontPrefill, setFrontPrefill] = useState<FrontDeskPrefill | undefined>(undefined);
   const [frontNavTick, setFrontNavTick] = useState(0);
+  const [posTarget, setPosTarget] = useState<PosRoomServiceTarget | undefined>(undefined);
+  const [reportTarget, setReportTarget] = useState<ReportViewId | null>(null);
+  const [reportNavTick, setReportNavTick] = useState(0);
   const [drawerOpen, setDrawerOpen] = useState(false);
 
-  const navigateModule = (mod: AdminModuleId, nextFrontSub?: FrontSubMode) => {
-    if (mod === 'frontDesk' && nextFrontSub) {
-      setFrontSubMode(nextFrontSub);
+  const navigateModule = (
+    mod: AdminModuleId,
+    nextFrontSub?: FrontSubMode,
+    prefill?: FrontDeskPrefill
+  ) => {
+    if (mod === 'frontDesk') {
+      if (nextFrontSub) setFrontSubMode(nextFrontSub);
+      if (prefill) setFrontPrefill(prefill);
       setFrontNavTick((t) => t + 1);
     }
+    if (mod === 'reports') {
+      setReportTarget(null);
+      setReportNavTick((t) => t + 1);
+    }
     setActiveModule(mod);
+  };
+
+  const handleOpenPosRoomService = (target: PosRoomServiceTarget) => {
+    setPosTarget(target);
+    setActiveModule('pos');
+  };
+
+  const handleOpenReport = (reportId: ReportViewId) => {
+    setReportTarget(reportId);
+    setReportNavTick((t) => t + 1);
+    setActiveModule('reports');
   };
 
   if (bootstrapping) {
@@ -153,7 +180,11 @@ const AdminMobileShell: React.FC = () => {
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
         {activeModule === 'dashboard' && (
-          <DashboardScreen onNavigateModule={navigateModule} />
+          <DashboardScreen
+            onNavigateModule={navigateModule}
+            onOpenPosRoomService={handleOpenPosRoomService}
+            onOpenReport={handleOpenReport}
+          />
         )}
         {(activeModule === 'stayOverview' || activeModule === 'bookingEngine') && (
           <StayAndBookingEngineScreen
@@ -162,12 +193,23 @@ const AdminMobileShell: React.FC = () => {
           />
         )}
         {activeModule === 'frontDesk' && (
-          <FrontDeskScreen initialSubMode={frontSubMode} initialNavTick={frontNavTick} />
+          <FrontDeskScreen
+            initialSubMode={frontSubMode}
+            initialNavTick={frontNavTick}
+            prefillBooking={frontPrefill}
+          />
         )}
         {activeModule === 'rooms' && <RoomsScreen />}
         {activeModule === 'invoice' && <InvoicesScreen />}
+        {activeModule === 'pos' && <PosScreen roomServiceTarget={posTarget} />}
+        {activeModule === 'reports' && (
+          <ReportsScreen
+            initialReportId={reportTarget}
+            initialNavTick={reportNavTick}
+            onNavigateModule={navigateModule}
+          />
+        )}
         {(activeModule === 'housekeeping' ||
-          activeModule === 'pos' ||
           activeModule === 'inventory' ||
           activeModule === 'otaManager') && (
           <ServiceStoreModulesScreen moduleId={activeModule} />
@@ -175,7 +217,6 @@ const AdminMobileShell: React.FC = () => {
         {(activeModule === 'staff' ||
           activeModule === 'userList' ||
           activeModule === 'finance' ||
-          activeModule === 'reports' ||
           activeModule === 'auditLogs' ||
           activeModule === 'notifications' ||
           activeModule === 'profile') && (

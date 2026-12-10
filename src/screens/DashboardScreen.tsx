@@ -7,160 +7,133 @@ import {
   TouchableOpacity,
   TextInput,
   StyleSheet,
+  Modal,
+  Alert,
 } from 'react-native';
 import {
-  ArrowUpRight,
+  ArrowLeftRight,
   BedDouble,
   Calendar,
   CalendarPlus,
+  ChevronLeft,
+  ChevronRight,
   CheckCircle2,
   AlertTriangle,
   ShieldCheck,
   Search,
   Sparkles,
-  Bell,
-  BarChart3,
   LogIn,
   LogOut,
   Plus,
+  UtensilsCrossed,
+  KeyRound,
+  TrendingUp,
+  TrendingDown,
   X,
 } from 'lucide-react-native';
 import { usePms } from '../context/PmsContext';
 import { COLORS } from '../theme/colors';
 import { AdminModuleId } from '../types/pms';
 import { daysRemainingSafe } from '../utils/iosPlatformHelpers';
-import type { FrontSubMode } from './FrontDeskScreen';
+import { addDaysIst, getTodayIst } from '../utils/reportingDates';
+import {
+  computeDashboardMetrics,
+  LiveRackFilter,
+  MetricDelta,
+  RoomRackCardInfo,
+} from '../utils/dashboardMetrics';
+import type { FrontDeskPrefill, FrontSubMode } from './FrontDeskScreen';
+import type { ReportViewId } from '../utils/reportsEngine';
+
+export interface PosRoomServiceTarget {
+  bookingId?: string;
+  roomNumber: string;
+  guestName?: string;
+  nonce: number;
+}
 
 interface DashboardScreenProps {
-  onNavigateModule: (mod: AdminModuleId, frontSubMode?: FrontSubMode) => void;
+  onNavigateModule: (
+    mod: AdminModuleId,
+    frontSubMode?: FrontSubMode,
+    prefill?: FrontDeskPrefill
+  ) => void;
+  onOpenPosRoomService?: (target: PosRoomServiceTarget) => void;
+  onOpenReport?: (reportId: ReportViewId) => void;
 }
 
 function formatINR(val: number): string {
   return `₹${Math.round(Number(val || 0)).toLocaleString('en-IN')}`;
 }
 
-function formatTodayLabel(): string {
-  const now = new Date();
-  const days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-  return `Today • ${days[now.getDay()]}, ${months[now.getMonth()]} ${now.getDate()}, ${now.getFullYear()}`;
-}
+export const DashboardScreen: React.FC<DashboardScreenProps> = ({
+  onNavigateModule,
+  onOpenPosRoomService,
+  onOpenReport,
+}) => {
+  const {
+    state,
+    syncing,
+    refreshLiveState,
+    hotelProfile,
+    updateRoomStatusOrRate,
+    assignRoomToBooking,
+    transferGuestRoom,
+  } = usePms();
 
-export const DashboardScreen: React.FC<DashboardScreenProps> = ({ onNavigateModule }) => {
-  const { state, syncing, refreshLiveState, hotelProfile } = usePms();
+  const [selectedDate, setSelectedDate] = useState<string>(() => getTodayIst());
+  const [showDateInput, setShowDateInput] = useState(false);
+  const [dateDraft, setDateDraft] = useState(() => getTodayIst());
   const [searchQuery, setSearchQuery] = useState('');
-  const [rackFilter, setRackFilter] = useState<'All' | 'Vacant' | 'Occupied' | 'Dirty' | 'Reserved'>('All');
-  const [opsTab, setOpsTab] = useState<'arrivals' | 'departures' | 'inhouse' | 'recent'>('arrivals');
+  const [rackFilter, setRackFilter] = useState<LiveRackFilter>('All');
 
-  const todayStr = new Date().toISOString().slice(0, 10);
+  // Assign Room Modal
+  const [assignModalOpen, setAssignModalOpen] = useState(false);
+  const [assignBookingId, setAssignBookingId] = useState('');
+  const [assignRoomNo, setAssignRoomNo] = useState('');
+  const [assignBusy, setAssignBusy] = useState(false);
 
-  // Room counts
-  const totalRooms = state.rooms.length;
-  const occupiedRooms = state.rooms.filter((r) => r.status === 'Occupied');
-  const vacantRooms = state.rooms.filter((r) => r.status === 'Available' || r.status === 'Clean');
-  const dirtyRooms = state.rooms.filter((r) => r.status === 'Dirty');
-  const reservedRooms = state.rooms.filter((r) => r.status === 'Reserved');
-  const outOfOrderRooms = state.rooms.filter(
-    (r) => r.status === 'Blocked' || r.status === 'Out of Service'
-  );
-  const inspectedRooms = state.rooms.filter((r) => r.status === 'Inspection');
-  const occupancyPct = totalRooms > 0 ? Math.round((occupiedRooms.length / totalRooms) * 100) : 0;
+  // Room Move Modal
+  const [moveModalOpen, setMoveModalOpen] = useState(false);
+  const [moveBookingId, setMoveBookingId] = useState('');
+  const [moveRoomNo, setMoveRoomNo] = useState('');
+  const [keepOriginalRate, setKeepOriginalRate] = useState(true);
+  const [moveBusy, setMoveBusy] = useState(false);
 
-  // Stays & Guests
-  const activeBookings = useMemo(
-    () => state.bookings.filter((b) => b.status !== 'Cancelled' && b.status !== 'No Show'),
-    [state.bookings]
+  const metrics = useMemo(
+    () => computeDashboardMetrics(state, hotelProfile, selectedDate),
+    [state, hotelProfile, selectedDate]
   );
 
-  const todayArrivals = useMemo(
-    () => activeBookings.filter((b) => b.checkInDate === todayStr),
-    [activeBookings, todayStr]
-  );
-  const arrivalsCheckedIn = todayArrivals.filter((b) => b.isCheckedIn || b.status === 'Checked In').length;
+  const isViewingToday = metrics.selectedDate === metrics.todayIst;
 
-  const todayDepartures = useMemo(
-    () => activeBookings.filter((b) => b.checkOutDate === todayStr),
-    [activeBookings, todayStr]
-  );
-  const departuresOut = todayDepartures.filter((b) => b.isCompleted || b.status === 'CheckedOut').length;
-
-  const inHouseStays = useMemo(
-    () => activeBookings.filter((b) => (b.isCheckedIn || b.status === 'Checked In') && !b.isCompleted),
-    [activeBookings]
-  );
-  const inHouseAdults = inHouseStays.reduce((s, b) => s + (Number(b.adults) || 1), 0);
-  const inHouseChildren = inHouseStays.reduce((s, b) => s + (Number(b.children) || 0), 0);
-  const inHouseGuestsTotal = inHouseAdults + inHouseChildren;
-
-  // Today's Revenue, ADR & RevPAR (matching /admin DashboardModule)
-  const activeInvoices = useMemo(
+  const availableCleanRooms = useMemo(
     () =>
-      state.invoices.filter(
-        (inv) =>
-          inv &&
-          inv.documentType !== 'CreditNote' &&
-          inv.invoiceType !== 'Credit Note' &&
-          inv.invoiceStatus !== 'Superseded' &&
-          !inv.supersededByCreditNoteId
+      state.rooms.filter(
+        (r) => r.status === 'Available' || r.status === 'Clean'
       ),
-    [state.invoices]
+    [state.rooms]
   );
-
-  const todayRoomRev = useMemo(() => {
-    // Nightly room revenue from active in-house stays + today's checkouts
-    const stayRev = inHouseStays.reduce((s, b) => {
-      const rm = state.rooms.find((r) => r.number === b.roomNumber);
-      const nights = Math.max(1, Number(b.nights) || 1);
-      const perNight = rm?.rate ? Number(rm.rate) : (Number(b.roomSubtotal || b.bookingAmount || 0) / nights);
-      return s + (Number(perNight) || 0);
-    }, 0);
-    const todayInvPaid = activeInvoices
-      .filter((i) => String(i.dateCreated || i.date || '').slice(0, 10) === todayStr)
-      .reduce((s, i) => s + (Number(i.paidAmount ?? i.advancePaid ?? i.finalAmount) || 0), 0);
-    return Math.max(stayRev, todayInvPaid);
-  }, [inHouseStays, state.rooms, activeInvoices, todayStr]);
-
-  const todayPosRev = useMemo(
-    () =>
-      state.posOrders
-        .filter((o) => String((o as any).date || (o as any).createdAt || '').slice(0, 10) === todayStr)
-        .reduce((s, o) => s + (Number(o.grandTotal ?? o.totalAmount) || 0), 0),
-    [state.posOrders, todayStr]
-  );
-
-  const todayRevenue = Math.round(todayRoomRev + todayPosRev);
-  const occupiedCountForAdr = Math.max(occupiedRooms.length, inHouseStays.length);
-  const adrToday = occupiedCountForAdr > 0 ? Math.round(todayRoomRev / occupiedCountForAdr) : 0;
-  const sellableRooms = Math.max(0, totalRooms - outOfOrderRooms.length) || totalRooms;
-  const revparToday = sellableRooms > 0 ? Math.round(todayRoomRev / sellableRooms) : 0;
-
-  // Housekeeping & Alerts metrics
-  const cleaningInProgress = state.cleaningLogs.filter(
-    (l) => String(l.status || '').toLowerCase() === 'in progress'
-  ).length;
-  const pendingCleaningTasks = state.cleaningLogs.filter((l) => l.status !== 'Completed').length;
-  const unpaidInvoicesCount = activeInvoices.filter((i) => !i.isPaid).length;
-  const lowStockCount = state.inventoryProducts.filter(
-    (p) => Number(p.currentStock) <= Number(p.minStockLevel || 5)
-  ).length;
-  const unreadAlertsCount = state.notifications.filter((n) => !n.read).length;
 
   // Global search filter across rooms & bookings
   const q = searchQuery.trim().toLowerCase();
   const searchMatches = useMemo(() => {
     if (!q) return [];
-    const bkgMatches = activeBookings
-      .filter((b) =>
-        `${b.guestName || ''} ${b.mobile || ''} ${b.roomNumber || ''} ${b.bookingNo || ''}`
+    const bkgMatches = state.bookings
+      .filter((b) => {
+        const st = String(b.status || '').toLowerCase();
+        if (st === 'cancelled' || st === 'no show' || st === 'no-show') return false;
+        return `${b.guestName || ''} ${b.mobile || ''} ${b.roomNumber || ''} ${b.bookingNo || ''}`
           .toLowerCase()
-          .includes(q)
-      )
+          .includes(q);
+      })
       .slice(0, 5)
       .map((b) => ({
         id: `bkg-${b.id}`,
-        title: `${b.guestName || 'Guest'} • Rm ${b.roomNumber}`,
+        title: `${b.guestName || 'Guest'} • Rm ${b.roomNumber || 'Unassigned'}`,
         sub: `${b.checkInDate} → ${b.checkOutDate} • ${b.status}`,
-        onPress: () => onNavigateModule('frontDesk', b.isCheckedIn ? 'inhouse' : 'reservations'),
+        onPress: () =>
+          onNavigateModule('frontDesk', b.isCheckedIn ? 'inhouse' : 'reservations'),
       }));
     const rmMatches = state.rooms
       .filter((r) => `${r.number} ${r.category || ''} ${r.status}`.toLowerCase().includes(q))
@@ -172,16 +145,20 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({ onNavigateModu
         onPress: () => onNavigateModule('rooms'),
       }));
     return [...bkgMatches, ...rmMatches];
-  }, [q, activeBookings, state.rooms, onNavigateModule]);
+  }, [q, state.bookings, state.rooms, onNavigateModule]);
 
-  // Live Room Rack filtered list
-  const rackRooms = useMemo(() => {
-    if (rackFilter === 'All') return state.rooms;
-    if (rackFilter === 'Vacant') {
-      return state.rooms.filter((r) => r.status === 'Available' || r.status === 'Clean');
-    }
-    return state.rooms.filter((r) => r.status === rackFilter);
-  }, [state.rooms, rackFilter]);
+  // Filtered category-grouped Live Room Rack
+  const filteredCategories = useMemo(() => {
+    return metrics.rackByCategory
+      .map((cat) => ({
+        ...cat,
+        cards:
+          rackFilter === 'All'
+            ? cat.cards
+            : cat.cards.filter((c) => c.displayState === rackFilter),
+      }))
+      .filter((cat) => cat.cards.length > 0);
+  }, [metrics.rackByCategory, rackFilter]);
 
   // Membership banner check
   const subscriptionDaysLeft = daysRemainingSafe(hotelProfile?.subscriptionEndDate);
@@ -191,15 +168,116 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({ onNavigateModu
   const isMembershipExpiring =
     !isMembershipExpired && subscriptionDaysLeft !== null && subscriptionDaysLeft <= 30;
 
-  // Operations table list
-  const opsList =
-    opsTab === 'arrivals'
-      ? todayArrivals
-      : opsTab === 'departures'
-      ? todayDepartures
-      : opsTab === 'inhouse'
-      ? inHouseStays
-      : activeBookings.slice(0, 8);
+  const openReportOrModule = (reportId: ReportViewId) => {
+    if (onOpenReport) {
+      onOpenReport(reportId);
+    } else {
+      onNavigateModule('reports');
+    }
+  };
+
+  const handleRoomClean = async (card: RoomRackCardInfo) => {
+    await updateRoomStatusOrRate(card.room.id, 'Available');
+  };
+
+  const handleOpenAssignModal = () => {
+    const firstBkg = metrics.unassignedBookings[0];
+    const firstRm = availableCleanRooms[0];
+    setAssignBookingId(firstBkg?.id || '');
+    setAssignRoomNo(firstRm?.number || '');
+    setAssignModalOpen(true);
+  };
+
+  const handleConfirmAssign = async () => {
+    if (!assignBookingId || !assignRoomNo) {
+      Alert.alert('Select Both', 'Choose a booking and an available room.');
+      return;
+    }
+    setAssignBusy(true);
+    const res = await assignRoomToBooking(assignBookingId, assignRoomNo);
+    setAssignBusy(false);
+    if (!res.ok) {
+      Alert.alert('Assign Failed', res.error || 'Could not assign room.');
+      return;
+    }
+    setAssignModalOpen(false);
+    Alert.alert('Room Assigned', `Room ${assignRoomNo} has been assigned successfully.`);
+  };
+
+  const handleOpenMoveModal = () => {
+    const firstInHouse = metrics.inHouseStays[0];
+    const firstRm = availableCleanRooms[0];
+    setMoveBookingId(firstInHouse?.id || '');
+    setMoveRoomNo(firstRm?.number || '');
+    setKeepOriginalRate(true);
+    setMoveModalOpen(true);
+  };
+
+  const handleConfirmMove = async () => {
+    if (!moveBookingId || !moveRoomNo) {
+      Alert.alert('Select Both', 'Choose an in-house guest and a destination room.');
+      return;
+    }
+    setMoveBusy(true);
+    const res = await transferGuestRoom(moveBookingId, moveRoomNo, undefined, keepOriginalRate);
+    setMoveBusy(false);
+    if (!res.ok) {
+      Alert.alert('Room Move Failed', res.error || 'Could not transfer guest.');
+      return;
+    }
+    setMoveModalOpen(false);
+    Alert.alert('Room Moved', `Guest transferred to Room ${moveRoomNo}. Old room marked Dirty.`);
+  };
+
+  const renderDeltaBadge = (delta: MetricDelta) => {
+    const isUp = delta.direction === 'up';
+    const isDown = delta.direction === 'down';
+    return (
+      <View
+        style={[
+          styles.deltaPill,
+          isUp
+            ? styles.deltaPillUp
+            : isDown
+            ? styles.deltaPillDown
+            : styles.deltaPillFlat,
+        ]}
+      >
+        {isUp ? (
+          <TrendingUp size={10} color={COLORS.emerald} />
+        ) : isDown ? (
+          <TrendingDown size={10} color={COLORS.rose} />
+        ) : null}
+        <Text
+          style={[
+            styles.deltaText,
+            isUp
+              ? { color: COLORS.emerald }
+              : isDown
+              ? { color: COLORS.rose }
+              : { color: COLORS.textSecondary },
+          ]}
+        >
+          {delta.label}
+        </Text>
+      </View>
+    );
+  };
+
+  const rackBadgeStyle = (st: RoomRackCardInfo['displayState']) => {
+    switch (st) {
+      case 'Occupied':
+        return { bg: COLORS.blueSoft, border: COLORS.blueBorder, text: COLORS.blue };
+      case 'Booked':
+        return { bg: COLORS.purpleSoft, border: '#DDD6FE', text: COLORS.purple };
+      case 'Dirty':
+        return { bg: COLORS.amberSoft, border: COLORS.amberBorder, text: COLORS.amber };
+      case 'Blocked':
+        return { bg: COLORS.roseSoft, border: COLORS.roseBorder, text: COLORS.rose };
+      default:
+        return { bg: COLORS.emeraldSoft, border: COLORS.emeraldBorder, text: COLORS.emerald };
+    }
+  };
 
   return (
     <ScrollView
@@ -209,12 +287,20 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({ onNavigateModu
       refreshControl={<RefreshControl refreshing={syncing} onRefresh={refreshLiveState} />}
     >
       {/* ==================================================================== */}
-      {/* TOP HEADER CARD (EXACT /admin DashboardModule HEADER + SEARCH)       */}
+      {/* HEADER + GLOBAL SEARCH + OPERATIONAL DATE BAR (EXACT /admin PARITY)  */}
       {/* ==================================================================== */}
       <View style={styles.headerCard}>
-        <Text style={styles.pageTitle}>Dashboard</Text>
+        <View style={styles.headerTitleRow}>
+          <View>
+            <Text style={styles.pageTitle}>Dashboard</Text>
+            <Text style={styles.pageSub}>Live Property Control Center (IST)</Text>
+          </View>
+          <View style={styles.occPill}>
+            <Text style={styles.occPillText}>{metrics.occupancyPct}% Occ</Text>
+          </View>
+        </View>
 
-        {/* Global Search Input */}
+        {/* Global Search */}
         <View style={styles.searchWrap}>
           <Search size={15} color={COLORS.textMuted} />
           <TextInput
@@ -224,14 +310,14 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({ onNavigateModu
             placeholderTextColor={COLORS.textMuted}
             style={styles.searchInput}
           />
-          {searchQuery.length > 0 && (
+          {searchQuery.length > 0 ? (
             <TouchableOpacity onPress={() => setSearchQuery('')}>
               <X size={15} color={COLORS.textMuted} />
             </TouchableOpacity>
-          )}
+          ) : null}
         </View>
 
-        {q.length > 0 && (
+        {q.length > 0 ? (
           <View style={styles.searchResultsBox}>
             {searchMatches.length === 0 ? (
               <Text style={styles.emptyMiniText}>No matching guests, rooms, or bookings.</Text>
@@ -248,9 +334,86 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({ onNavigateModu
               ))
             )}
           </View>
-        )}
+        ) : null}
 
-        {/* Action Buttons Row (+ New Reservation, + Walk-In, Today Date Pill) */}
+        {/* Operational Date Bar */}
+        <View style={styles.dateBarRow}>
+          <TouchableOpacity
+            onPress={() => {
+              const prev = addDaysIst(selectedDate, -1);
+              setSelectedDate(prev);
+              setDateDraft(prev);
+            }}
+            style={styles.dateArrowBtn}
+          >
+            <ChevronLeft size={16} color={COLORS.espresso} />
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            onPress={() => {
+              setDateDraft(selectedDate);
+              setShowDateInput((v) => !v);
+            }}
+            style={styles.datePillCenter}
+          >
+            <Calendar size={13} color={COLORS.goldDark} />
+            <Text style={styles.datePillText} numberOfLines={1}>
+              {metrics.formattedDateLabel}
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            onPress={() => {
+              const next = addDaysIst(selectedDate, 1);
+              setSelectedDate(next);
+              setDateDraft(next);
+            }}
+            style={styles.dateArrowBtn}
+          >
+            <ChevronRight size={16} color={COLORS.espresso} />
+          </TouchableOpacity>
+
+          {!isViewingToday ? (
+            <TouchableOpacity
+              onPress={() => {
+                const t = getTodayIst();
+                setSelectedDate(t);
+                setDateDraft(t);
+                setShowDateInput(false);
+              }}
+              style={styles.resetTodayBtn}
+            >
+              <Text style={styles.resetTodayText}>Today</Text>
+            </TouchableOpacity>
+          ) : null}
+        </View>
+
+        {showDateInput ? (
+          <View style={styles.customDateRow}>
+            <TextInput
+              value={dateDraft}
+              onChangeText={setDateDraft}
+              placeholder="YYYY-MM-DD"
+              placeholderTextColor={COLORS.textMuted}
+              style={styles.customDateInput}
+            />
+            <TouchableOpacity
+              onPress={() => {
+                if (/^\d{4}-\d{2}-\d{2}$/.test(dateDraft.trim())) {
+                  setSelectedDate(dateDraft.trim());
+                  setShowDateInput(false);
+                } else {
+                  Alert.alert('Invalid Date', 'Enter date in YYYY-MM-DD format.');
+                }
+              }}
+              style={styles.applyDateBtn}
+            >
+              <Text style={styles.applyDateText}>Go</Text>
+            </TouchableOpacity>
+          </View>
+        ) : null}
+
+        {/* Top Primary Buttons */}
         <View style={styles.headerActionsRow}>
           <TouchableOpacity
             activeOpacity={0.85}
@@ -260,538 +423,848 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({ onNavigateModu
             <Plus size={14} color={COLORS.goldBright} strokeWidth={2.6} />
             <Text style={styles.darkPrimaryBtnText}>New Reservation</Text>
           </TouchableOpacity>
-
           <TouchableOpacity
             activeOpacity={0.85}
             onPress={() => onNavigateModule('frontDesk', 'checkin')}
-            style={styles.goldSecondaryBtn}
+            style={styles.goldOutlineBtn}
           >
-            <LogIn size={13} color={COLORS.espresso} />
-            <Text style={styles.goldSecondaryBtnText}>Walk-In</Text>
+            <LogIn size={14} color={COLORS.goldDark} />
+            <Text style={styles.goldOutlineBtnText}>Walk-In</Text>
           </TouchableOpacity>
-        </View>
-
-        <View style={styles.datePill}>
-          <Calendar size={13} color={COLORS.goldDark} />
-          <Text style={styles.datePillText}>{formatTodayLabel()}</Text>
+          <TouchableOpacity
+            activeOpacity={0.85}
+            onPress={() => onNavigateModule('pos')}
+            style={styles.goldOutlineBtn}
+          >
+            <UtensilsCrossed size={14} color={COLORS.goldDark} />
+            <Text style={styles.goldOutlineBtnText}>POS</Text>
+          </TouchableOpacity>
         </View>
       </View>
 
-      {/* Expiring / Expired Membership Alert Banner */}
-      {(isMembershipExpired || isMembershipExpiring) && (
+      {/* Membership Expiry Alert */}
+      {isMembershipExpired || isMembershipExpiring ? (
         <TouchableOpacity
           activeOpacity={0.85}
           onPress={() => onNavigateModule('profile')}
           style={[
-            styles.alertBanner,
-            {
-              backgroundColor: isMembershipExpired ? COLORS.roseSoft : COLORS.amberSoft,
-              borderColor: isMembershipExpired ? COLORS.roseBorder : COLORS.amberBorder,
-            },
+            styles.membershipBanner,
+            isMembershipExpired ? styles.membershipBannerDanger : styles.membershipBannerWarn,
           ]}
         >
-          <View style={{ flex: 1 }}>
+          <View style={styles.rowCenterGap}>
+            {isMembershipExpired ? (
+              <AlertTriangle size={16} color={COLORS.rose} />
+            ) : (
+              <ShieldCheck size={16} color={COLORS.amber} />
+            )}
             <Text
-              style={{
-                fontSize: 12,
-                fontWeight: '800',
-                color: isMembershipExpired ? COLORS.rose : COLORS.amber,
-              }}
+              style={[
+                styles.membershipTitle,
+                { color: isMembershipExpired ? COLORS.rose : COLORS.amber },
+              ]}
             >
               {isMembershipExpired
-                ? `Membership Expired (${Math.abs(subscriptionDaysLeft || 0)}d overdue)`
-                : `Membership Expiring in ${subscriptionDaysLeft} day(s)`}
-            </Text>
-            <Text style={{ fontSize: 10.5, color: COLORS.textSecondary, marginTop: 2 }}>
-              Tap Renew Now for UPI Pay &amp; 18% GST renewal.
-            </Text>
-          </View>
-          <View style={styles.renewChip}>
-            <Text style={{ fontSize: 10.5, fontWeight: '800', color: COLORS.espresso }}>
-              Renew →
+                ? 'Subscription Expired — Tap to Renew'
+                : `Subscription Renews in ${subscriptionDaysLeft} day(s)`}
             </Text>
           </View>
         </TouchableOpacity>
-      )}
+      ) : null}
 
       {/* ==================================================================== */}
-      {/* ROW 1: 6 EXACT /admin KPI CARDS (1-ROW FINGER-SWIPEABLE RAIL)        */}
+      {/* PART 1: 6 CORE KPI CARDS WITH YESTERDAY DELTAS                       */}
       {/* ==================================================================== */}
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={styles.kpiScrollRow}
-      >
-        {/* 1. TODAY'S REVENUE */}
+      <View style={styles.kpiGrid}>
         <TouchableOpacity
           activeOpacity={0.85}
-          onPress={() => onNavigateModule('reports')}
-          style={styles.kpiCard}
+          onPress={() => openReportOrModule('daily_sales')}
+          style={[styles.kpiCard, styles.kpiCardGold]}
         >
-          <Text style={styles.kpiOverline}>TODAY&apos;S REVENUE</Text>
-          <Text style={styles.kpiBigVal} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
-            {formatINR(todayRevenue)}
+          <View style={styles.kpiTopRow}>
+            <Text style={styles.kpiLabel}>{"TODAY'S REVENUE"}</Text>
+            {renderDeltaBadge(metrics.revenueDelta)}
+          </View>
+          <Text style={styles.kpiValue}>{formatINR(metrics.todaysRevenue)}</Text>
+          <Text style={styles.kpiSub} numberOfLines={1}>
+            Room {formatINR(metrics.todaysRoomRevenue)} • F&B {formatINR(metrics.todaysFnbRevenue)}
           </Text>
-          <View style={styles.kpiFooter}>
-            <Text style={styles.kpiFooterText} numberOfLines={1}>
-              Room + F&amp;B + Other
-            </Text>
-            <View style={styles.kpiBadge}>
-              <Text style={styles.kpiBadgeText}>{occupancyPct}%</Text>
-            </View>
-          </View>
         </TouchableOpacity>
 
-        {/* 2. ADR TODAY */}
         <TouchableOpacity
           activeOpacity={0.85}
-          onPress={() => onNavigateModule('reports')}
+          onPress={() => openReportOrModule('revenue_journal')}
           style={styles.kpiCard}
         >
-          <Text style={styles.kpiOverline}>ADR TODAY</Text>
-          <Text style={styles.kpiBigVal} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
-            {formatINR(adrToday)}
+          <View style={styles.kpiTopRow}>
+            <Text style={styles.kpiLabel}>ADR TODAY</Text>
+            {renderDeltaBadge(metrics.adrDelta)}
+          </View>
+          <Text style={styles.kpiValue}>{formatINR(metrics.adrToday)}</Text>
+          <Text style={styles.kpiSub}>Avg Daily Room Rate</Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          activeOpacity={0.85}
+          onPress={() => onNavigateModule('stayOverview')}
+          style={styles.kpiCard}
+        >
+          <View style={styles.kpiTopRow}>
+            <Text style={styles.kpiLabel}>REVPAR TODAY</Text>
+            {renderDeltaBadge(metrics.revParDelta)}
+          </View>
+          <Text style={styles.kpiValue}>{formatINR(metrics.revParToday)}</Text>
+          <Text style={styles.kpiSub}>
+            {metrics.roomStatus.occupied}/{metrics.roomStatus.totalRooms} Occupied ({metrics.occupancyPct}%)
           </Text>
-          <View style={styles.kpiFooter}>
-            <Text style={styles.kpiFooterText} numberOfLines={1}>
-              Avg Daily Rate
-            </Text>
-            <View style={styles.kpiBadge}>
-              <Text style={styles.kpiBadgeText}>{occupiedCountForAdr} Rm</Text>
-            </View>
-          </View>
         </TouchableOpacity>
 
-        {/* 3. REVPAR TODAY */}
         <TouchableOpacity
           activeOpacity={0.85}
-          onPress={() => onNavigateModule('reports')}
+          onPress={() => openReportOrModule('arrivals_departures')}
           style={styles.kpiCard}
         >
-          <Text style={styles.kpiOverline}>REVPAR TODAY</Text>
-          <Text style={styles.kpiBigVal} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
-            {formatINR(revparToday)}
+          <Text style={styles.kpiLabel}>ARRIVALS TODAY</Text>
+          <Text style={[styles.kpiValue, { color: COLORS.emerald }]}>
+            {metrics.arrivalsTodayCount}
           </Text>
-          <View style={styles.kpiFooter}>
-            <Text style={styles.kpiFooterText} numberOfLines={1}>
-              Per Sellable Room
-            </Text>
-            <View style={styles.kpiBadge}>
-              <Text style={styles.kpiBadgeText}>{sellableRooms} Total</Text>
-            </View>
-          </View>
+          <Text style={styles.kpiSub}>
+            {metrics.arrivalsCheckedInCount} checked in
+          </Text>
         </TouchableOpacity>
 
-        {/* 4. ARRIVALS TODAY */}
         <TouchableOpacity
           activeOpacity={0.85}
-          onPress={() => onNavigateModule('frontDesk', 'reservations')}
+          onPress={() => openReportOrModule('arrivals_departures')}
           style={styles.kpiCard}
         >
-          <Text style={styles.kpiOverline}>ARRIVALS TODAY</Text>
-          <Text style={styles.kpiBigVal}>{todayArrivals.length}</Text>
-          <View style={styles.kpiFooter}>
-            <Text style={styles.kpiFooterText} numberOfLines={1}>
-              Expected Today
-            </Text>
-            <View style={[styles.kpiBadge, { backgroundColor: COLORS.emeraldSoft }]}>
-              <Text style={[styles.kpiBadgeText, { color: COLORS.emerald }]}>
-                {arrivalsCheckedIn} In
-              </Text>
-            </View>
-          </View>
+          <Text style={styles.kpiLabel}>DEPARTURES TODAY</Text>
+          <Text style={[styles.kpiValue, { color: COLORS.amber }]}>
+            {metrics.departuresTodayCount}
+          </Text>
+          <Text style={styles.kpiSub}>
+            {metrics.departuresCompletedCount} checked out
+          </Text>
         </TouchableOpacity>
 
-        {/* 5. DEPARTURES TODAY */}
         <TouchableOpacity
           activeOpacity={0.85}
           onPress={() => onNavigateModule('frontDesk', 'inhouse')}
           style={styles.kpiCard}
         >
-          <Text style={styles.kpiOverline}>DEPARTURES TODAY</Text>
-          <Text style={styles.kpiBigVal}>{todayDepartures.length}</Text>
-          <View style={styles.kpiFooter}>
-            <Text style={styles.kpiFooterText} numberOfLines={1}>
-              Due Out Today
-            </Text>
-            <View style={[styles.kpiBadge, { backgroundColor: COLORS.amberSoft }]}>
-              <Text style={[styles.kpiBadgeText, { color: COLORS.amber }]}>
-                {departuresOut} Out
-              </Text>
-            </View>
-          </View>
+          <Text style={styles.kpiLabel}>IN-HOUSE GUESTS</Text>
+          <Text style={[styles.kpiValue, { color: COLORS.blue }]}>
+            {metrics.inHouseGuestsTotal}
+          </Text>
+          <Text style={styles.kpiSub}>
+            {metrics.inHouseRoomsCount} Rm • {metrics.inHouseAdults}A, {metrics.inHouseChildren}C
+          </Text>
         </TouchableOpacity>
-
-        {/* 6. IN-HOUSE GUESTS */}
-        <TouchableOpacity
-          activeOpacity={0.85}
-          onPress={() => onNavigateModule('frontDesk', 'inhouse')}
-          style={styles.kpiCard}
-        >
-          <Text style={styles.kpiOverline}>IN-HOUSE GUESTS</Text>
-          <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 5 }}>
-            <Text style={styles.kpiBigVal}>{inHouseStays.length}</Text>
-            <Text style={{ fontSize: 11, fontWeight: '700', color: COLORS.textSecondary }}>
-              ({inHouseGuestsTotal} Pax)
-            </Text>
-          </View>
-          <View style={styles.kpiFooter}>
-            <Text style={styles.kpiFooterText} numberOfLines={1}>
-              {inHouseAdults}A, {inHouseChildren}C Active
-            </Text>
-          </View>
-        </TouchableOpacity>
-      </ScrollView>
+      </View>
 
       {/* ==================================================================== */}
-      {/* ROW 2: 4 /admin STATUS & SNAPSHOT CARDS (1-ROW FINGER-SWIPEABLE)     */}
+      {/* PART 2: 4 OPERATIONAL STATUS CARDS (/admin Part2Section 1:1)         */}
       {/* ==================================================================== */}
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={styles.statusCardsScrollRow}
-      >
-        {/* CARD 1: ROOM STATUS */}
-        <View style={styles.statusCard}>
-          <View style={styles.statusCardHeader}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-              <BedDouble size={15} color={COLORS.emerald} />
-              <Text style={styles.statusCardTitle}>ROOM STATUS</Text>
-            </View>
+      <View style={styles.opsCardGrid}>
+        {/* 1. Room Status */}
+        <View style={styles.opsCard}>
+          <View style={styles.opsCardHeader}>
+            <Text style={styles.opsCardTitle}>Room Status</Text>
             <TouchableOpacity onPress={() => onNavigateModule('rooms')}>
-              <ArrowUpRight size={14} color={COLORS.goldDark} />
+              <Text style={styles.linkMini}>Total: {metrics.roomStatus.totalRooms}</Text>
             </TouchableOpacity>
           </View>
-
           {[
-            { label: 'Vacant', val: vacantRooms.length, Icon: BedDouble, color: COLORS.emerald, mod: 'rooms' as const },
-            { label: 'Occupied', val: occupiedRooms.length, Icon: BedDouble, color: COLORS.blue, mod: 'frontDesk' as const },
-            { label: 'Dirty', val: dirtyRooms.length, Icon: Sparkles, color: COLORS.amber, mod: 'housekeeping' as const },
-            { label: 'Clean', val: vacantRooms.length, Icon: CheckCircle2, color: COLORS.emerald, mod: 'housekeeping' as const },
-            { label: 'Out of Order', val: outOfOrderRooms.length, Icon: AlertTriangle, color: COLORS.rose, mod: 'rooms' as const },
-            { label: 'Inspected', val: inspectedRooms.length, Icon: ShieldCheck, color: COLORS.indigo, mod: 'housekeeping' as const },
+            { label: 'Vacant', val: metrics.roomStatus.vacant, color: COLORS.emerald, filter: 'Available' as LiveRackFilter },
+            { label: 'Occupied', val: metrics.roomStatus.occupied, color: COLORS.blue, filter: 'Occupied' as LiveRackFilter },
+            { label: 'Dirty', val: metrics.roomStatus.dirty, color: COLORS.amber, filter: 'Dirty' as LiveRackFilter },
+            { label: 'Clean', val: metrics.roomStatus.clean, color: '#0D9488', filter: 'Available' as LiveRackFilter },
+            { label: 'Out of Order', val: metrics.roomStatus.outOfOrder, color: COLORS.rose, filter: 'Blocked' as LiveRackFilter },
+            { label: 'Inspected', val: metrics.roomStatus.inspected, color: COLORS.purple, filter: 'All' as LiveRackFilter },
           ].map((row) => (
             <TouchableOpacity
               key={row.label}
-              onPress={() => onNavigateModule(row.mod)}
-              style={styles.statusListRow}
+              onPress={() => setRackFilter(row.filter)}
+              style={styles.statRow}
             >
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                <row.Icon size={13} color={row.color} />
-                <Text style={styles.statusListLabel}>{row.label}</Text>
+              <View style={styles.rowCenterGap}>
+                <View style={[styles.dot, { backgroundColor: row.color }]} />
+                <Text style={styles.statLabel}>{row.label}</Text>
               </View>
-              <Text style={styles.statusListVal}>{row.val}</Text>
+              <Text style={[styles.statVal, { color: row.color }]}>{row.val}</Text>
             </TouchableOpacity>
           ))}
-
-          <View style={styles.statusCardFooter}>
-            <Text style={styles.statusFooterLabel}>Total Rooms</Text>
-            <Text style={styles.statusFooterVal}>{totalRooms}</Text>
-          </View>
         </View>
 
-        {/* CARD 2: HOUSEKEEPING STATUS */}
-        <View style={styles.statusCard}>
-          <View style={styles.statusCardHeader}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-              <Sparkles size={15} color={COLORS.goldDark} />
-              <Text style={styles.statusCardTitle}>HOUSEKEEPING</Text>
-            </View>
+        {/* 2. Housekeeping Status */}
+        <View style={styles.opsCard}>
+          <View style={styles.opsCardHeader}>
+            <Text style={styles.opsCardTitle}>Housekeeping</Text>
             <TouchableOpacity onPress={() => onNavigateModule('housekeeping')}>
-              <ArrowUpRight size={14} color={COLORS.goldDark} />
+              <Text style={styles.linkMini}>Open →</Text>
             </TouchableOpacity>
           </View>
-
           {[
-            { label: 'Rooms to Clean', val: dirtyRooms.length, color: COLORS.amber },
-            { label: 'Cleaning In Progress', val: cleaningInProgress, color: COLORS.blue },
-            { label: 'Ready / Clean', val: vacantRooms.length, color: COLORS.emerald },
-            { label: 'Pending Tasks', val: pendingCleaningTasks, color: COLORS.goldDark },
-            { label: 'Laundry Orders', val: state.laundryOrders.length, color: COLORS.indigo },
-            { label: 'Lost & Found', val: state.lostAndFound.length, color: COLORS.rose },
+            { label: 'Rooms to Clean', val: metrics.housekeepingStatus.roomsToClean, color: COLORS.amber },
+            { label: 'Cleaning In Progress', val: metrics.housekeepingStatus.cleaningInProgress, color: COLORS.blue },
+            { label: 'Ready Rooms', val: metrics.housekeepingStatus.readyRooms, color: COLORS.emerald },
+            { label: 'Inspection Pending', val: metrics.housekeepingStatus.inspectionPending, color: COLORS.purple },
           ].map((row) => (
             <TouchableOpacity
               key={row.label}
               onPress={() => onNavigateModule('housekeeping')}
-              style={styles.statusListRow}
+              style={styles.statRow}
             >
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                <View style={[styles.dotIndicator, { backgroundColor: row.color }]} />
-                <Text style={styles.statusListLabel}>{row.label}</Text>
+              <View style={styles.rowCenterGap}>
+                <View style={[styles.dot, { backgroundColor: row.color }]} />
+                <Text style={styles.statLabel}>{row.label}</Text>
               </View>
-              <Text style={styles.statusListVal}>{row.val}</Text>
+              <Text style={[styles.statVal, { color: row.color }]}>{row.val}</Text>
             </TouchableOpacity>
           ))}
-
-          <View style={styles.statusCardFooter}>
-            <Text style={styles.statusFooterLabel}>Total Rooms</Text>
-            <Text style={styles.statusFooterVal}>{totalRooms}</Text>
+          <View style={styles.opsCardFooter}>
+            <Text style={styles.opsFooterLabel}>Total Inventory</Text>
+            <Text style={styles.opsFooterVal}>{metrics.housekeepingStatus.totalRooms} Rooms</Text>
           </View>
         </View>
 
-        {/* CARD 3: ALERTS & TASKS */}
-        <View style={styles.statusCard}>
-          <View style={styles.statusCardHeader}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-              <Bell size={15} color={COLORS.rose} />
-              <Text style={styles.statusCardTitle}>ALERTS &amp; TASKS</Text>
-            </View>
-            <TouchableOpacity onPress={() => onNavigateModule('notifications')}>
-              <ArrowUpRight size={14} color={COLORS.goldDark} />
-            </TouchableOpacity>
+        {/* 3. Alerts & Tasks */}
+        <View style={styles.opsCard}>
+          <View style={styles.opsCardHeader}>
+            <Text style={styles.opsCardTitle}>Alerts & Tasks</Text>
+            <AlertTriangle size={14} color={COLORS.amber} />
           </View>
-
           {[
-            { label: 'Unpaid Folios', val: unpaidInvoicesCount, color: COLORS.rose, mod: 'invoice' as const },
-            { label: 'Dirty Turnaround', val: dirtyRooms.length, color: COLORS.amber, mod: 'housekeeping' as const },
-            { label: 'Due-Out Today', val: todayDepartures.length, color: COLORS.blue, mod: 'frontDesk' as const },
-            { label: 'Low Stock Store', val: lowStockCount, color: COLORS.rose, mod: 'inventory' as const },
-            { label: 'Unread Alerts', val: unreadAlertsCount, color: COLORS.goldDark, mod: 'notifications' as const },
+            {
+              label: 'Late Check-outs',
+              val: metrics.alertsAndTasks.lateCheckouts,
+              danger: metrics.alertsAndTasks.lateCheckouts > 0,
+              onPress: () => onNavigateModule('frontDesk', 'inhouse'),
+            },
+            {
+              label: 'Early Arrivals',
+              val: metrics.alertsAndTasks.earlyArrivals,
+              danger: false,
+              onPress: () => onNavigateModule('frontDesk', 'reservations'),
+            },
+            {
+              label: 'VIP Arrivals',
+              val: metrics.alertsAndTasks.vipArrivals,
+              danger: false,
+              onPress: () => onNavigateModule('frontDesk', 'reservations'),
+            },
+            {
+              label: 'Pending Payments',
+              val: metrics.alertsAndTasks.pendingPayments,
+              danger: metrics.alertsAndTasks.pendingPayments > 0,
+              onPress: () => openReportOrModule('pending_dues'),
+            },
+            {
+              label: 'Open Maintenance',
+              val: metrics.alertsAndTasks.openMaintenance,
+              danger: metrics.alertsAndTasks.openMaintenance > 0,
+              onPress: () => onNavigateModule('rooms'),
+            },
+            {
+              label: 'Overbookings',
+              val: metrics.alertsAndTasks.overbookings,
+              danger: metrics.alertsAndTasks.overbookings > 0,
+              onPress: () => onNavigateModule('stayOverview'),
+            },
           ].map((row) => (
-            <TouchableOpacity
-              key={row.label}
-              onPress={() => onNavigateModule(row.mod)}
-              style={styles.statusListRow}
-            >
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                <View style={[styles.dotIndicator, { backgroundColor: row.color }]} />
-                <Text style={styles.statusListLabel}>{row.label}</Text>
-              </View>
-              <Text style={styles.statusListVal}>{row.val}</Text>
-            </TouchableOpacity>
-          ))}
-
-          <View style={styles.statusCardFooter}>
-            <Text style={styles.statusFooterLabel}>Active Alerts</Text>
-            <Text style={styles.statusFooterVal}>{dirtyRooms.length + unpaidInvoicesCount}</Text>
-          </View>
-        </View>
-
-        {/* CARD 4: QUICK SNAPSHOT */}
-        <View style={styles.statusCard}>
-          <View style={styles.statusCardHeader}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-              <BarChart3 size={15} color={COLORS.indigo} />
-              <Text style={styles.statusCardTitle}>QUICK SNAPSHOT</Text>
-            </View>
-            <TouchableOpacity onPress={() => onNavigateModule('finance')}>
-              <ArrowUpRight size={14} color={COLORS.goldDark} />
-            </TouchableOpacity>
-          </View>
-
-          {[
-            { label: 'Occupancy Rate', val: `${occupancyPct}%`, mod: 'stayOverview' as const },
-            { label: 'Reserved Rooms', val: String(reservedRooms.length), mod: 'frontDesk' as const },
-            { label: 'POS Orders Today', val: String(state.posOrders.length), mod: 'pos' as const },
-            { label: 'F&B Today', val: formatINR(todayPosRev), mod: 'pos' as const },
-            { label: 'Total Staff', val: String(state.staff.length), mod: 'staff' as const },
-          ].map((row) => (
-            <TouchableOpacity
-              key={row.label}
-              onPress={() => onNavigateModule(row.mod)}
-              style={styles.statusListRow}
-            >
-              <Text style={styles.statusListLabel}>{row.label}</Text>
-              <Text style={styles.statusListVal}>{row.val}</Text>
-            </TouchableOpacity>
-          ))}
-
-          <View style={styles.statusCardFooter}>
-            <Text style={styles.statusFooterLabel}>Today Revenue</Text>
-            <Text style={styles.statusFooterVal}>{formatINR(todayRevenue)}</Text>
-          </View>
-        </View>
-      </ScrollView>
-
-      {/* ==================================================================== */}
-      {/* ROW 3: LIVE ROOM STATUS RACK (INTERACTIVE ROOM GRID — MATCHES /admin) */}
-      {/* ==================================================================== */}
-      <View style={styles.sectionCard}>
-        <View style={styles.sectionHeader}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7, flex: 1 }}>
-            <BedDouble size={16} color={COLORS.goldDark} />
-            <Text style={styles.sectionTitle} numberOfLines={1}>
-              Live Room Status Rack
-            </Text>
-          </View>
-          <TouchableOpacity onPress={() => onNavigateModule('rooms')} style={styles.linkBtn}>
-            <Text style={styles.linkBtnText}>Manage</Text>
-            <ArrowUpRight size={13} color={COLORS.goldDark} />
-          </TouchableOpacity>
-        </View>
-
-        {/* Rack Filter Chips */}
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={{ gap: 6, marginBottom: 10 }}
-        >
-          {(['All', 'Vacant', 'Occupied', 'Dirty', 'Reserved'] as const).map((f) => {
-            const active = rackFilter === f;
-            return (
-              <TouchableOpacity
-                key={f}
-                onPress={() => setRackFilter(f)}
-                style={[styles.filterPill, active && styles.filterPillActive]}
+            <TouchableOpacity key={row.label} onPress={row.onPress} style={styles.statRow}>
+              <Text style={styles.statLabel}>{row.label}</Text>
+              <View
+                style={[
+                  styles.countChip,
+                  row.danger ? styles.countChipDanger : styles.countChipNeutral,
+                ]}
               >
-                <Text style={[styles.filterPillText, active && styles.filterPillTextActive]}>
-                  {f}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
-        </ScrollView>
-
-        {rackRooms.length === 0 ? (
-          <Text style={styles.emptyText}>No rooms in this status filter.</Text>
-        ) : (
-          <View style={styles.rackGrid}>
-            {rackRooms.slice(0, 18).map((rm) => {
-              const isOcc = rm.status === 'Occupied';
-              const isDirty = rm.status === 'Dirty';
-              const isRes = rm.status === 'Reserved';
-              const isBlk = rm.status === 'Blocked' || rm.status === 'Out of Service';
-              const activeGuest = isOcc
-                ? inHouseStays.find((b) => String(b.roomNumber) === String(rm.number))
-                : null;
-              const palette = isOcc
-                ? { bg: COLORS.roseSoft, border: COLORS.roseBorder, text: COLORS.rose }
-                : isDirty
-                ? { bg: COLORS.amberSoft, border: COLORS.amberBorder, text: COLORS.amber }
-                : isRes
-                ? { bg: COLORS.blueSoft, border: COLORS.blueBorder, text: COLORS.blue }
-                : isBlk
-                ? { bg: '#F1F5F9', border: COLORS.border, text: COLORS.textSecondary }
-                : { bg: COLORS.emeraldSoft, border: COLORS.emeraldBorder, text: COLORS.emerald };
-
-              return (
-                <TouchableOpacity
-                  key={rm.id}
-                  activeOpacity={0.82}
-                  onPress={() =>
-                    onNavigateModule(
-                      isOcc ? 'frontDesk' : isDirty ? 'housekeeping' : 'frontDesk',
-                      isOcc ? 'inhouse' : 'checkin'
-                    )
-                  }
+                <Text
                   style={[
-                    styles.rackTile,
-                    { backgroundColor: palette.bg, borderColor: palette.border },
+                    styles.countChipText,
+                    { color: row.danger ? COLORS.rose : COLORS.textPrimary },
                   ]}
                 >
-                  <Text style={[styles.rackNum, { color: COLORS.espresso }]} numberOfLines={1}>
-                    Rm {rm.number}
-                  </Text>
-                  <Text style={[styles.rackStatus, { color: palette.text }]} numberOfLines={1}>
-                    {activeGuest ? activeGuest.guestName : rm.status}
-                  </Text>
-                  <Text style={styles.rackRate} numberOfLines={1}>
-                    ₹{rm.rate || 0}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
+                  {row.val}
+                </Text>
+              </View>
+            </TouchableOpacity>
+          ))}
+        </View>
+
+        {/* 4. Reservations Snapshot + Expected Occ Tomorrow */}
+        <View style={styles.opsCard}>
+          <View style={styles.opsCardHeader}>
+            <Text style={styles.opsCardTitle}>Reservations Snapshot</Text>
+            <CalendarPlus size={14} color={COLORS.goldDark} />
           </View>
-        )}
+          {[
+            {
+              label: "Today's Bookings",
+              val: metrics.reservationsSnapshot.todaysBookings,
+              color: COLORS.blue,
+              onPress: () => onNavigateModule('frontDesk', 'reservations'),
+            },
+            {
+              label: 'Walk-ins',
+              val: metrics.reservationsSnapshot.walkIns,
+              color: COLORS.emerald,
+              onPress: () => onNavigateModule('frontDesk', 'inhouse'),
+            },
+            {
+              label: 'Cancelled',
+              val: metrics.reservationsSnapshot.cancelled,
+              color: COLORS.rose,
+              onPress: () => openReportOrModule('noshows_cancellations'),
+            },
+            {
+              label: 'No Shows',
+              val: metrics.reservationsSnapshot.noShows,
+              color: COLORS.amber,
+              onPress: () => openReportOrModule('noshows_cancellations'),
+            },
+          ].map((row) => (
+            <TouchableOpacity key={row.label} onPress={row.onPress} style={styles.statRow}>
+              <Text style={styles.statLabel}>{row.label}</Text>
+              <Text style={[styles.statVal, { color: row.color }]}>{row.val}</Text>
+            </TouchableOpacity>
+          ))}
+
+          <TouchableOpacity
+            onPress={() => onNavigateModule('stayOverview')}
+            style={styles.tomorrowOccBox}
+          >
+            <View>
+              <Text style={styles.tomorrowOccLabel}>EXPECTED OCC TOMORROW</Text>
+              <Text style={styles.tomorrowOccSub}>
+                {metrics.reservationsSnapshot.expectedOccTomorrowRooms} / {metrics.roomStatus.totalRooms} rooms booked
+              </Text>
+            </View>
+            <Text style={styles.tomorrowOccPct}>
+              {metrics.reservationsSnapshot.expectedOccTomorrowPct}%
+            </Text>
+          </TouchableOpacity>
+        </View>
       </View>
 
       {/* ==================================================================== */}
-      {/* ROW 4: TODAY'S OPERATIONS (ARRIVALS / DEPARTURES / IN-HOUSE / RECENT) */}
+      {/* PART 3: CATEGORY-GROUPED LIVE ROOM STATUS RACK (/admin Part3Section) */}
       {/* ==================================================================== */}
       <View style={styles.sectionCard}>
         <View style={styles.sectionHeader}>
-          <Text style={styles.sectionTitle} numberOfLines={1}>
-            Today&apos;s Front Desk Operations
-          </Text>
-          <TouchableOpacity onPress={() => onNavigateModule('frontDesk')} style={styles.linkBtn}>
-            <Text style={styles.linkBtnText}>Open Desk</Text>
-            <ArrowUpRight size={13} color={COLORS.goldDark} />
+          <View style={styles.rowCenterGap}>
+            <BedDouble size={16} color={COLORS.goldDark} />
+            <Text style={styles.sectionTitle}>Live Room Status Rack</Text>
+          </View>
+          <TouchableOpacity onPress={() => onNavigateModule('rooms')}>
+            <Text style={styles.linkMini}>Manage All →</Text>
           </TouchableOpacity>
         </View>
 
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={{ gap: 6, marginBottom: 10 }}
-        >
-          {[
-            { id: 'arrivals' as const, label: `Arrivals (${todayArrivals.length})` },
-            { id: 'departures' as const, label: `Departures (${todayDepartures.length})` },
-            { id: 'inhouse' as const, label: `In-House (${inHouseStays.length})` },
-            { id: 'recent' as const, label: `Recent (${Math.min(8, activeBookings.length)})` },
-          ].map((t) => {
-            const active = opsTab === t.id;
-            return (
-              <TouchableOpacity
-                key={t.id}
-                onPress={() => setOpsTab(t.id)}
-                style={[styles.filterPill, active && styles.filterPillActive]}
-              >
-                <Text style={[styles.filterPillText, active && styles.filterPillTextActive]}>
-                  {t.label}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.filterScroll}>
+          <View style={styles.filterRow}>
+            {(['All', 'Available', 'Occupied', 'Booked', 'Dirty', 'Blocked'] as LiveRackFilter[]).map(
+              (flt) => {
+                const active = rackFilter === flt;
+                return (
+                  <TouchableOpacity
+                    key={flt}
+                    onPress={() => setRackFilter(flt)}
+                    style={[styles.filterPill, active && styles.filterPillActive]}
+                  >
+                    <Text style={[styles.filterPillText, active && styles.filterPillTextActive]}>
+                      {flt} ({metrics.rackCounts[flt]})
+                    </Text>
+                  </TouchableOpacity>
+                );
+              }
+            )}
+          </View>
         </ScrollView>
 
-        {opsList.length === 0 ? (
-          <Text style={styles.emptyText}>No stays in this tab for today.</Text>
+        {filteredCategories.length === 0 ? (
+          <Text style={styles.emptyBlockText}>No rooms match this status filter.</Text>
         ) : (
-          opsList.map((b) => {
-            const isNoGst =
-              b.isWithoutGst === true ||
-              b.gstInvoice === false ||
-              (b.gstRate !== undefined && Number(b.gstRate) <= 0);
-            return (
-              <TouchableOpacity
-                key={b.id}
-                activeOpacity={0.82}
-                onPress={() =>
-                  onNavigateModule('frontDesk', b.isCheckedIn ? 'inhouse' : 'reservations')
-                }
-                style={styles.bookingRow}
-              >
-                <View style={{ flex: 1, marginRight: 10 }}>
-                  <Text style={styles.guestName} numberOfLines={1}>
-                    {b.guestName || b.customerName}
-                  </Text>
-                  <Text style={styles.bookingMeta} numberOfLines={1}>
-                    Rm {b.roomNumber} • {b.checkInDate} → {b.checkOutDate}
-                  </Text>
-                </View>
-                <View style={{ alignItems: 'flex-end', flexShrink: 0 }}>
-                  <Text style={styles.amountText}>
-                    {formatINR(b.totalPayable || b.bookingAmount || 0)}
-                  </Text>
-                  <View style={styles.rowBadges}>
+          filteredCategories.map((cat) => (
+            <View key={cat.category} style={styles.categoryGroup}>
+              <View style={styles.categoryHeader}>
+                <Text style={styles.categoryTitle}>{cat.category}</Text>
+                <Text style={styles.categoryMeta}>
+                  {cat.cards.length} Rm • Base {formatINR(cat.baseTariff)}/N
+                </Text>
+              </View>
+
+              <View style={styles.rackGrid}>
+                {cat.cards.map((card) => {
+                  const palette = rackBadgeStyle(card.displayState);
+                  return (
                     <View
+                      key={card.room.id}
                       style={[
-                        styles.miniBadge,
-                        { backgroundColor: isNoGst ? COLORS.amberSoft : COLORS.emeraldSoft },
+                        styles.rackCard,
+                        { backgroundColor: palette.bg, borderColor: palette.border },
                       ]}
                     >
-                      <Text
-                        style={[
-                          styles.miniBadgeText,
-                          { color: isNoGst ? COLORS.amber : COLORS.emerald },
-                        ]}
-                      >
-                        {isNoGst ? 'No GST' : `GST ${b.gstRate || 5}%`}
-                      </Text>
+                      <View style={styles.rackCardTop}>
+                        <Text style={styles.rackRoomNo}>Rm {card.room.number}</Text>
+                        <View style={[styles.rackStatusTag, { borderColor: palette.border }]}>
+                          <Text style={[styles.rackStatusText, { color: palette.text }]}>
+                            {card.displayState}
+                          </Text>
+                        </View>
+                      </View>
+
+                      <Text style={styles.rackRate}>{formatINR(card.rate)}/N</Text>
+
+                      {card.guestName ? (
+                        <Text style={styles.rackGuest} numberOfLines={1}>
+                          {card.guestName}
+                        </Text>
+                      ) : null}
+
+                      {card.stayBadge ? (
+                        <Text style={styles.rackDates} numberOfLines={1}>
+                          {card.stayBadge}
+                          {card.dueAmount > 0 ? ` • Due ${formatINR(card.dueAmount)}` : ''}
+                        </Text>
+                      ) : null}
+
+                      {/* Direct Operational Action Buttons matching /admin */}
+                      <View style={styles.rackActionsRow}>
+                        {card.displayState === 'Occupied' ? (
+                          <>
+                            <TouchableOpacity
+                              onPress={() => onNavigateModule('frontDesk', 'inhouse')}
+                              style={styles.rackBtnDark}
+                            >
+                              <Text style={styles.rackBtnDarkText}>Check-Out</Text>
+                            </TouchableOpacity>
+                            <TouchableOpacity
+                              onPress={() => {
+                                if (onOpenPosRoomService) {
+                                  onOpenPosRoomService({
+                                    bookingId: card.activeStay?.id,
+                                    roomNumber: card.room.number,
+                                    guestName: card.guestName,
+                                    nonce: Date.now(),
+                                  });
+                                } else {
+                                  onNavigateModule('pos');
+                                }
+                              }}
+                              style={styles.rackBtnGold}
+                            >
+                              <Text style={styles.rackBtnGoldText}>Food</Text>
+                            </TouchableOpacity>
+                          </>
+                        ) : card.displayState === 'Booked' ? (
+                          <TouchableOpacity
+                            onPress={() =>
+                              onNavigateModule('frontDesk', 'checkin', {
+                                roomNumber: card.room.number,
+                                bookingId: card.upcomingBooking?.id,
+                                guestName: card.upcomingBooking?.guestName,
+                                mobile: card.upcomingBooking?.mobile,
+                                checkInDate: card.upcomingBooking?.checkInDate || selectedDate,
+                                checkOutDate:
+                                  card.upcomingBooking?.checkOutDate ||
+                                  addDaysIst(selectedDate, 1),
+                                rate: card.rate,
+                                mode: 'checkin',
+                                nonce: Date.now(),
+                              })
+                            }
+                            style={styles.rackBtnDark}
+                          >
+                            <Text style={styles.rackBtnDarkText}>Check-In</Text>
+                          </TouchableOpacity>
+                        ) : card.displayState === 'Dirty' ? (
+                          <TouchableOpacity
+                            onPress={() => handleRoomClean(card)}
+                            style={styles.rackBtnEmerald}
+                          >
+                            <Text style={styles.rackBtnEmeraldText}>Clean Room</Text>
+                          </TouchableOpacity>
+                        ) : card.displayState === 'Blocked' ? (
+                          <TouchableOpacity
+                            onPress={() => handleRoomClean(card)}
+                            style={styles.rackBtnOutline}
+                          >
+                            <Text style={styles.rackBtnOutlineText}>Unblock</Text>
+                          </TouchableOpacity>
+                        ) : (
+                          <TouchableOpacity
+                            onPress={() =>
+                              onNavigateModule('frontDesk', isViewingToday ? 'checkin' : 'advance', {
+                                roomNumber: card.room.number,
+                                checkInDate: selectedDate,
+                                checkOutDate: addDaysIst(selectedDate, 1),
+                                rate: card.rate,
+                                mode: isViewingToday ? 'checkin' : 'advance',
+                                nonce: Date.now(),
+                              })
+                            }
+                            style={styles.rackBtnEmerald}
+                          >
+                            <Text style={styles.rackBtnEmeraldText}>Book Room</Text>
+                          </TouchableOpacity>
+                        )}
+                      </View>
                     </View>
-                    <View style={[styles.miniBadge, { backgroundColor: '#F1F5F9' }]}>
-                      <Text style={[styles.miniBadgeText, { color: COLORS.textSecondary }]}>
-                        {b.status}
-                      </Text>
-                    </View>
-                  </View>
-                </View>
-              </TouchableOpacity>
-            );
-          })
+                  );
+                })}
+              </View>
+            </View>
+          ))
         )}
       </View>
+
+      {/* ==================================================================== */}
+      {/* PART 4A: TODAY'S ARRIVALS & TODAY'S DEPARTURES TABLES                */}
+      {/* ==================================================================== */}
+      <View style={styles.sectionCard}>
+        <View style={styles.sectionHeader}>
+          <View style={styles.rowCenterGap}>
+            <LogIn size={15} color={COLORS.emerald} />
+            <Text style={styles.sectionTitle}>
+              {"Today's Arrivals"} ({metrics.todaysArrivals.length})
+            </Text>
+          </View>
+          <TouchableOpacity onPress={() => openReportOrModule('arrivals_departures')}>
+            <Text style={styles.linkMini}>Report →</Text>
+          </TouchableOpacity>
+        </View>
+
+        {metrics.todaysArrivals.length === 0 ? (
+          <Text style={styles.emptyBlockText}>
+            No arrivals scheduled for {metrics.selectedDate}.
+          </Text>
+        ) : (
+          metrics.todaysArrivals.map((row) => (
+            <TouchableOpacity
+              key={row.id}
+              onPress={() =>
+                onNavigateModule(
+                  'frontDesk',
+                  row.status === 'Checked In' ? 'inhouse' : 'reservations'
+                )
+              }
+              style={styles.tableRowCard}
+            >
+              <View style={{ flex: 1 }}>
+                <Text style={styles.tableGuest} numberOfLines={1}>
+                  {row.guestName}
+                </Text>
+                <Text style={styles.tableMeta} numberOfLines={1}>
+                  Rm {row.roomLabel} • {row.roomType} • ETA {row.eta}
+                </Text>
+              </View>
+              <View style={styles.tableRightCol}>
+                <View
+                  style={[
+                    styles.statusPill,
+                    row.status === 'Checked In'
+                      ? styles.pillBlue
+                      : row.status === 'Checked Out'
+                      ? styles.pillNeutral
+                      : row.status === 'VIP'
+                      ? styles.pillGold
+                      : styles.pillEmerald,
+                  ]}
+                >
+                  <Text style={styles.statusPillText}>{row.status}</Text>
+                </View>
+                {row.dueAmount > 0 ? (
+                  <Text style={styles.dueMiniText}>Due {formatINR(row.dueAmount)}</Text>
+                ) : null}
+              </View>
+            </TouchableOpacity>
+          ))
+        )}
+      </View>
+
+      <View style={styles.sectionCard}>
+        <View style={styles.sectionHeader}>
+          <View style={styles.rowCenterGap}>
+            <LogOut size={15} color={COLORS.amber} />
+            <Text style={styles.sectionTitle}>
+              {"Today's Departures"} ({metrics.todaysDepartures.length})
+            </Text>
+          </View>
+          <TouchableOpacity onPress={() => openReportOrModule('daily_checkouts')}>
+            <Text style={styles.linkMini}>Checkouts →</Text>
+          </TouchableOpacity>
+        </View>
+
+        {metrics.todaysDepartures.length === 0 ? (
+          <Text style={styles.emptyBlockText}>
+            No departures scheduled for {metrics.selectedDate}.
+          </Text>
+        ) : (
+          metrics.todaysDepartures.map((row) => (
+            <TouchableOpacity
+              key={row.id}
+              onPress={() => onNavigateModule('frontDesk', 'inhouse')}
+              style={styles.tableRowCard}
+            >
+              <View style={{ flex: 1 }}>
+                <Text style={styles.tableGuest} numberOfLines={1}>
+                  {row.guestName}
+                </Text>
+                <Text style={styles.tableMeta} numberOfLines={1}>
+                  Rm {row.roomLabel} • Out {row.checkoutTime}
+                </Text>
+              </View>
+              <View style={styles.tableRightCol}>
+                <View
+                  style={[
+                    styles.statusPill,
+                    row.status === 'Late'
+                      ? styles.pillRose
+                      : row.status === 'Checked Out'
+                      ? styles.pillNeutral
+                      : styles.pillAmber,
+                  ]}
+                >
+                  <Text style={styles.statusPillText}>{row.status}</Text>
+                </View>
+                <Text
+                  style={[
+                    styles.dueMiniText,
+                    { color: row.billStatus === 'Paid' ? COLORS.emerald : COLORS.rose },
+                  ]}
+                >
+                  {row.billStatus === 'Paid' ? 'Paid' : `Due ${formatINR(row.dueAmount)}`}
+                </Text>
+              </View>
+            </TouchableOpacity>
+          ))
+        )}
+      </View>
+
+      {/* ==================================================================== */}
+      {/* PART 4B: BOTTOM 6 QUICK ACTIONS (/admin Quick Actions 1:1)           */}
+      {/* ==================================================================== */}
+      <View style={styles.sectionCard}>
+        <View style={styles.sectionHeader}>
+          <View style={styles.rowCenterGap}>
+            <Sparkles size={15} color={COLORS.goldDark} />
+            <Text style={styles.sectionTitle}>Quick Actions</Text>
+          </View>
+        </View>
+        <View style={styles.quickGrid}>
+          <TouchableOpacity
+            onPress={() => onNavigateModule('frontDesk', 'advance')}
+            style={styles.quickTile}
+          >
+            <CalendarPlus size={18} color={COLORS.goldDark} />
+            <Text style={styles.quickTileText}>New Reservation</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            onPress={() => onNavigateModule('frontDesk', 'checkin')}
+            style={styles.quickTile}
+          >
+            <LogIn size={18} color={COLORS.emerald} />
+            <Text style={styles.quickTileText}>Walk-in Check In</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            onPress={() => onNavigateModule('frontDesk', 'inhouse')}
+            style={styles.quickTile}
+          >
+            <LogOut size={18} color={COLORS.rose} />
+            <Text style={styles.quickTileText}>Check Out</Text>
+          </TouchableOpacity>
+          <TouchableOpacity onPress={handleOpenAssignModal} style={styles.quickTile}>
+            <KeyRound size={18} color={COLORS.blue} />
+            <Text style={styles.quickTileText}>Assign Room</Text>
+          </TouchableOpacity>
+          <TouchableOpacity onPress={handleOpenMoveModal} style={styles.quickTile}>
+            <ArrowLeftRight size={18} color={COLORS.purple} />
+            <Text style={styles.quickTileText}>Room Move</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            onPress={() => onNavigateModule('pos')}
+            style={[styles.quickTile, styles.quickTileDark]}
+          >
+            <UtensilsCrossed size={18} color={COLORS.goldBright} />
+            <Text style={[styles.quickTileText, { color: COLORS.goldBright }]}>POS Billing</Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+
+      {/* ==================================================================== */}
+      {/* ASSIGN ROOM MODAL                                                    */}
+      {/* ==================================================================== */}
+      <Modal
+        visible={assignModalOpen}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setAssignModalOpen(false)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalSheet}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Assign Room to Reservation</Text>
+              <TouchableOpacity onPress={() => setAssignModalOpen(false)}>
+                <X size={18} color={COLORS.textSecondary} />
+              </TouchableOpacity>
+            </View>
+            <ScrollView style={{ maxHeight: 380 }}>
+              <Text style={styles.modalLabel}>1. Select Reservation</Text>
+              {metrics.unassignedBookings.length === 0 ? (
+                <Text style={styles.emptyMiniText}>No pending reservations to assign.</Text>
+              ) : (
+                metrics.unassignedBookings.map((b) => {
+                  const active = assignBookingId === b.id;
+                  return (
+                    <TouchableOpacity
+                      key={b.id}
+                      onPress={() => setAssignBookingId(b.id)}
+                      style={[styles.modalOption, active && styles.modalOptionActive]}
+                    >
+                      <Text style={styles.modalOptTitle}>
+                        {b.guestName} ({b.bookingNo || b.id})
+                      </Text>
+                      <Text style={styles.modalOptSub}>
+                        {b.checkInDate} → {b.checkOutDate} • Current: Rm {b.roomNumber || 'None'}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })
+              )}
+
+              <Text style={[styles.modalLabel, { marginTop: 12 }]}>2. Pick Available Room</Text>
+              <View style={styles.roomPickWrap}>
+                {availableCleanRooms.map((r) => {
+                  const active = assignRoomNo === r.number;
+                  return (
+                    <TouchableOpacity
+                      key={r.id}
+                      onPress={() => setAssignRoomNo(r.number)}
+                      style={[styles.roomPickChip, active && styles.roomPickChipActive]}
+                    >
+                      <Text style={[styles.roomPickText, active && styles.roomPickTextActive]}>
+                        Rm {r.number} ({formatINR(r.rate)})
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            </ScrollView>
+            <View style={styles.modalActions}>
+              <TouchableOpacity
+                onPress={() => setAssignModalOpen(false)}
+                style={styles.modalCancelBtn}
+              >
+                <Text style={styles.modalCancelText}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                disabled={assignBusy}
+                onPress={handleConfirmAssign}
+                style={styles.modalConfirmBtn}
+              >
+                <Text style={styles.modalConfirmText}>
+                  {assignBusy ? 'Assigning...' : 'Assign Room'}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* ==================================================================== */}
+      {/* ROOM MOVE MODAL                                                      */}
+      {/* ==================================================================== */}
+      <Modal
+        visible={moveModalOpen}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setMoveModalOpen(false)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalSheet}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Room Move (In-House Guest)</Text>
+              <TouchableOpacity onPress={() => setMoveModalOpen(false)}>
+                <X size={18} color={COLORS.textSecondary} />
+              </TouchableOpacity>
+            </View>
+            <ScrollView style={{ maxHeight: 380 }}>
+              <Text style={styles.modalLabel}>1. Select In-House Guest</Text>
+              {metrics.inHouseStays.length === 0 ? (
+                <Text style={styles.emptyMiniText}>No active in-house guests to move.</Text>
+              ) : (
+                metrics.inHouseStays.map((b) => {
+                  const active = moveBookingId === b.id;
+                  return (
+                    <TouchableOpacity
+                      key={b.id}
+                      onPress={() => setMoveBookingId(b.id)}
+                      style={[styles.modalOption, active && styles.modalOptionActive]}
+                    >
+                      <Text style={styles.modalOptTitle}>
+                        {b.guestName} • Currently Rm {b.roomNumber}
+                      </Text>
+                      <Text style={styles.modalOptSub}>
+                        Out {b.checkOutDate} • {b.roomType}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })
+              )}
+
+              <Text style={[styles.modalLabel, { marginTop: 12 }]}>2. Destination Room</Text>
+              <View style={styles.roomPickWrap}>
+                {availableCleanRooms.map((r) => {
+                  const active = moveRoomNo === r.number;
+                  return (
+                    <TouchableOpacity
+                      key={r.id}
+                      onPress={() => setMoveRoomNo(r.number)}
+                      style={[styles.roomPickChip, active && styles.roomPickChipActive]}
+                    >
+                      <Text style={[styles.roomPickText, active && styles.roomPickTextActive]}>
+                        Rm {r.number} ({formatINR(r.rate)})
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+
+              <TouchableOpacity
+                onPress={() => setKeepOriginalRate((v) => !v)}
+                style={styles.toggleRow}
+              >
+                <CheckCircle2
+                  size={16}
+                  color={keepOriginalRate ? COLORS.emerald : COLORS.textMuted}
+                />
+                <Text style={styles.toggleText}>
+                  Keep original room rate (no upgrade charge)
+                </Text>
+              </TouchableOpacity>
+            </ScrollView>
+            <View style={styles.modalActions}>
+              <TouchableOpacity
+                onPress={() => setMoveModalOpen(false)}
+                style={styles.modalCancelBtn}
+              >
+                <Text style={styles.modalCancelText}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                disabled={moveBusy}
+                onPress={handleConfirmMove}
+                style={styles.modalConfirmBtn}
+              >
+                <Text style={styles.modalConfirmText}>
+                  {moveBusy ? 'Moving...' : 'Confirm Move'}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </ScrollView>
   );
 };
@@ -799,274 +1272,470 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({ onNavigateModu
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: COLORS.bg },
   content: { padding: 12, paddingBottom: 28, gap: 12 },
+  rowCenterGap: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+
   headerCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 20,
-    padding: 14,
+    backgroundColor: COLORS.surface,
+    borderRadius: 16,
     borderWidth: 1,
-    borderColor: '#E8DEC8',
+    borderColor: COLORS.border,
+    padding: 14,
     gap: 10,
   },
-  pageTitle: {
-    fontSize: 21,
-    fontWeight: '800',
-    color: COLORS.espresso,
-    letterSpacing: -0.3,
+  headerTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
   },
+  pageTitle: { fontSize: 19, fontWeight: '900', color: COLORS.textPrimary },
+  pageSub: { fontSize: 11, fontWeight: '600', color: COLORS.textMuted, marginTop: 1 },
+  occPill: {
+    backgroundColor: COLORS.espresso,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 10,
+  },
+  occPillText: { color: COLORS.goldBright, fontSize: 11.5, fontWeight: '800' },
+
   searchWrap: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    backgroundColor: '#F8FAFC',
+    backgroundColor: COLORS.surfaceWarm,
     borderWidth: 1,
     borderColor: COLORS.border,
     borderRadius: 12,
-    paddingHorizontal: 11,
-    height: 40,
+    paddingHorizontal: 10,
+    gap: 8,
   },
   searchInput: {
     flex: 1,
+    paddingVertical: 9,
     fontSize: 12.5,
     color: COLORS.textPrimary,
-    paddingVertical: 0,
+    fontWeight: '600',
   },
   searchResultsBox: {
-    backgroundColor: '#FAF7F0',
-    borderRadius: 12,
+    backgroundColor: COLORS.surface,
     borderWidth: 1,
-    borderColor: '#E5DAC3',
-    padding: 6,
+    borderColor: COLORS.goldBorder,
+    borderRadius: 12,
+    padding: 8,
+    gap: 6,
   },
   searchResultRow: {
-    paddingVertical: 7,
+    paddingVertical: 6,
     paddingHorizontal: 8,
-    borderBottomWidth: 1,
-    borderBottomColor: '#EFE6D2',
+    borderRadius: 8,
+    backgroundColor: COLORS.surfaceWarm,
   },
-  searchResultTitle: { fontSize: 12.5, fontWeight: '800', color: COLORS.espresso },
+  searchResultTitle: { fontSize: 12, fontWeight: '800', color: COLORS.textPrimary },
   searchResultSub: { fontSize: 10.5, color: COLORS.textSecondary, marginTop: 1 },
-  emptyMiniText: { fontSize: 11.5, color: COLORS.textMuted, padding: 8 },
-  headerActionsRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  emptyMiniText: { fontSize: 11.5, color: COLORS.textMuted, padding: 6 },
+
+  dateBarRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  dateArrowBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
+    backgroundColor: COLORS.surfaceWarm,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  datePillCenter: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    height: 34,
+    borderRadius: 10,
+    backgroundColor: COLORS.goldSoft,
+    borderWidth: 1,
+    borderColor: COLORS.goldBorder,
+    paddingHorizontal: 10,
+  },
+  datePillText: { fontSize: 11.5, fontWeight: '800', color: COLORS.textPrimary },
+  resetTodayBtn: {
+    paddingHorizontal: 10,
+    height: 34,
+    borderRadius: 10,
+    backgroundColor: COLORS.espresso,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  resetTodayText: { fontSize: 11, fontWeight: '800', color: COLORS.goldBright },
+  customDateRow: { flexDirection: 'row', gap: 8, alignItems: 'center' },
+  customDateInput: {
+    flex: 1,
+    borderWidth: 1,
+    borderColor: COLORS.goldBorder,
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    fontSize: 12,
+    fontWeight: '700',
+    color: COLORS.textPrimary,
+    backgroundColor: COLORS.surfaceWarm,
+  },
+  applyDateBtn: {
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 10,
+    backgroundColor: COLORS.espresso,
+  },
+  applyDateText: { color: COLORS.goldBright, fontWeight: '800', fontSize: 12 },
+
+  headerActionsRow: { flexDirection: 'row', gap: 8 },
   darkPrimaryBtn: {
+    flex: 1.4,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
     backgroundColor: COLORS.espresso,
-    paddingHorizontal: 14,
+    borderRadius: 11,
     paddingVertical: 10,
-    borderRadius: 12,
-    flex: 1.2,
   },
-  darkPrimaryBtnText: { fontSize: 12, fontWeight: '800', color: COLORS.goldBright },
-  goldSecondaryBtn: {
+  darkPrimaryBtnText: { color: COLORS.goldBright, fontSize: 12, fontWeight: '800' },
+  goldOutlineBtn: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 5,
-    backgroundColor: COLORS.gold,
+    backgroundColor: COLORS.goldSoft,
     borderWidth: 1,
-    borderColor: COLORS.goldDark,
-    paddingHorizontal: 12,
+    borderColor: COLORS.goldBorder,
+    borderRadius: 11,
     paddingVertical: 10,
+  },
+  goldOutlineBtnText: { color: COLORS.goldDark, fontSize: 12, fontWeight: '800' },
+
+  membershipBanner: {
     borderRadius: 12,
-    flex: 0.8,
-  },
-  goldSecondaryBtnText: { fontSize: 12, fontWeight: '800', color: COLORS.espresso },
-  datePill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 7,
-    alignSelf: 'flex-start',
-    backgroundColor: '#FAF6EE',
     borderWidth: 1,
-    borderColor: '#E5D5B2',
-    borderRadius: 12,
-    paddingHorizontal: 11,
-    paddingVertical: 7,
+    padding: 11,
   },
-  datePillText: { fontSize: 11.5, fontWeight: '700', color: COLORS.espresso },
-  alertBanner: {
-    borderWidth: 1,
-    borderRadius: 14,
-    padding: 12,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 10,
-  },
-  renewChip: {
-    backgroundColor: COLORS.gold,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: COLORS.goldDark,
-  },
-  kpiScrollRow: {
-    flexDirection: 'row',
-    gap: 10,
-    paddingRight: 6,
-  },
+  membershipBannerDanger: { backgroundColor: COLORS.roseSoft, borderColor: COLORS.roseBorder },
+  membershipBannerWarn: { backgroundColor: COLORS.amberSoft, borderColor: COLORS.amberBorder },
+  membershipTitle: { fontSize: 12, fontWeight: '800' },
+
+  kpiGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 9 },
   kpiCard: {
-    width: 170,
-    minHeight: 104,
-    backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    padding: 13,
+    width: '48.4%',
+    backgroundColor: COLORS.surface,
+    borderRadius: 14,
     borderWidth: 1,
-    borderColor: '#E8DEC8',
-    justifyContent: 'space-between',
+    borderColor: COLORS.border,
+    padding: 12,
+    gap: 4,
   },
-  kpiOverline: {
-    fontSize: 10,
-    fontWeight: '700',
-    letterSpacing: 0.7,
-    color: '#7A6A53',
-  },
-  kpiBigVal: {
-    fontSize: 21,
-    fontWeight: '900',
-    color: COLORS.espresso,
-    marginTop: 4,
-  },
-  kpiFooter: {
+  kpiCardGold: { backgroundColor: '#FFFDF8', borderColor: COLORS.goldBorder },
+  kpiTopRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 4 },
+  kpiLabel: { fontSize: 9.5, fontWeight: '800', color: COLORS.textMuted, letterSpacing: 0.4 },
+  kpiValue: { fontSize: 20, fontWeight: '900', color: COLORS.textPrimary, marginTop: 2 },
+  kpiSub: { fontSize: 10.5, fontWeight: '600', color: COLORS.textSecondary },
+  deltaPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    marginTop: 8,
-    paddingTop: 7,
-    borderTopWidth: 1,
-    borderTopColor: '#F1F5F9',
-    gap: 6,
-  },
-  kpiFooterText: { fontSize: 10.5, color: COLORS.textSecondary, fontWeight: '600', flex: 1 },
-  kpiBadge: {
-    backgroundColor: '#F1F5F9',
-    paddingHorizontal: 6,
+    gap: 2,
+    paddingHorizontal: 5,
     paddingVertical: 2,
     borderRadius: 6,
   },
-  kpiBadgeText: { fontSize: 9.5, fontWeight: '800', color: COLORS.textPrimary },
-  statusCardsScrollRow: {
-    flexDirection: 'row',
-    gap: 10,
-    paddingRight: 6,
-  },
-  statusCard: {
-    width: 248,
-    backgroundColor: '#FFFFFF',
-    borderRadius: 18,
+  deltaPillUp: { backgroundColor: COLORS.emeraldSoft },
+  deltaPillDown: { backgroundColor: COLORS.roseSoft },
+  deltaPillFlat: { backgroundColor: COLORS.surfaceWarm },
+  deltaText: { fontSize: 8.5, fontWeight: '800' },
+
+  opsCardGrid: { gap: 10 },
+  opsCard: {
+    backgroundColor: COLORS.surface,
+    borderRadius: 15,
+    borderWidth: 1,
+    borderColor: COLORS.border,
     padding: 13,
-    borderWidth: 1,
-    borderColor: '#E8DEC8',
-    justifyContent: 'space-between',
+    gap: 7,
   },
-  statusCardHeader: {
+  opsCardHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingBottom: 9,
+    paddingBottom: 6,
     borderBottomWidth: 1,
-    borderBottomColor: '#F1F5F9',
-    marginBottom: 4,
+    borderBottomColor: COLORS.borderLight,
   },
-  statusCardTitle: {
-    fontSize: 11,
-    fontWeight: '800',
-    letterSpacing: 0.7,
-    color: COLORS.espresso,
-  },
-  statusListRow: {
+  opsCardTitle: { fontSize: 13.5, fontWeight: '900', color: COLORS.textPrimary },
+  linkMini: { fontSize: 11.5, fontWeight: '800', color: COLORS.goldDark },
+  statRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingVertical: 7,
-    borderBottomWidth: 1,
-    borderBottomColor: '#F8FAFC',
+    paddingVertical: 3,
   },
-  statusListLabel: { fontSize: 12, fontWeight: '600', color: COLORS.textPrimary },
-  statusListVal: { fontSize: 12.5, fontWeight: '800', color: COLORS.espresso },
-  dotIndicator: { width: 8, height: 8, borderRadius: 4 },
-  statusCardFooter: {
+  dot: { width: 8, height: 8, borderRadius: 4 },
+  statLabel: { fontSize: 12, fontWeight: '600', color: COLORS.textSecondary },
+  statVal: { fontSize: 13, fontWeight: '900' },
+  countChip: { paddingHorizontal: 8, paddingVertical: 2, borderRadius: 8 },
+  countChipDanger: { backgroundColor: COLORS.roseSoft },
+  countChipNeutral: { backgroundColor: COLORS.surfaceWarm },
+  countChipText: { fontSize: 11.5, fontWeight: '900' },
+  opsCardFooter: {
     flexDirection: 'row',
-    alignItems: 'center',
     justifyContent: 'space-between',
-    paddingTop: 9,
-    marginTop: 4,
     borderTopWidth: 1,
-    borderTopColor: '#E2E8F0',
+    borderTopColor: COLORS.borderLight,
+    paddingTop: 7,
+    marginTop: 2,
   },
-  statusFooterLabel: { fontSize: 11.5, fontWeight: '800', color: COLORS.espresso },
-  statusFooterVal: { fontSize: 12.5, fontWeight: '900', color: COLORS.espresso },
-  sectionCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 18,
-    padding: 14,
+  opsFooterLabel: { fontSize: 11.5, fontWeight: '700', color: COLORS.textMuted },
+  opsFooterVal: { fontSize: 12, fontWeight: '900', color: COLORS.textPrimary },
+
+  tomorrowOccBox: {
+    marginTop: 4,
+    padding: 10,
+    borderRadius: 12,
+    backgroundColor: COLORS.emeraldSoft,
     borderWidth: 1,
-    borderColor: '#E8DEC8',
+    borderColor: COLORS.emeraldBorder,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  tomorrowOccLabel: { fontSize: 9.5, fontWeight: '900', color: COLORS.emerald },
+  tomorrowOccSub: { fontSize: 11, fontWeight: '600', color: '#065F46', marginTop: 2 },
+  tomorrowOccPct: { fontSize: 22, fontWeight: '900', color: COLORS.emerald },
+
+  sectionCard: {
+    backgroundColor: COLORS.surface,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    padding: 14,
+    gap: 10,
   },
   sectionHeader: {
     flexDirection: 'row',
+    alignItems: 'center',
     justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 10,
-    gap: 8,
   },
-  sectionTitle: { flex: 1, fontSize: 14, fontWeight: '800', color: COLORS.espresso },
-  linkBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
-    backgroundColor: '#FAF6EE',
-    paddingHorizontal: 9,
-    paddingVertical: 5,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: '#EADBC0',
-  },
-  linkBtnText: { fontSize: 11, fontWeight: '800', color: COLORS.goldDark },
+  sectionTitle: { fontSize: 14, fontWeight: '900', color: COLORS.textPrimary },
+  filterScroll: { marginHorizontal: -2 },
+  filterRow: { flexDirection: 'row', gap: 6, paddingHorizontal: 2 },
   filterPill: {
     paddingHorizontal: 11,
     paddingVertical: 6,
-    borderRadius: 999,
-    backgroundColor: '#F4F6F9',
+    borderRadius: 10,
+    backgroundColor: COLORS.surfaceWarm,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
+    borderColor: COLORS.border,
   },
-  filterPillActive: {
-    backgroundColor: COLORS.espresso,
-    borderColor: COLORS.espresso,
-  },
+  filterPillActive: { backgroundColor: COLORS.espresso, borderColor: COLORS.espresso },
   filterPillText: { fontSize: 11, fontWeight: '700', color: COLORS.textSecondary },
-  filterPillTextActive: { color: COLORS.goldBright, fontWeight: '800' },
-  rackGrid: {
+  filterPillTextActive: { color: COLORS.goldBright },
+
+  categoryGroup: { gap: 8, marginTop: 4 },
+  categoryHeader: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 7,
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    backgroundColor: COLORS.surfaceWarm,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
   },
-  rackTile: {
-    width: '31%',
-    borderRadius: 11,
-    paddingHorizontal: 8,
-    paddingVertical: 8,
+  categoryTitle: { fontSize: 12, fontWeight: '900', color: COLORS.textPrimary },
+  categoryMeta: { fontSize: 10.5, fontWeight: '700', color: COLORS.textMuted },
+  rackGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  rackCard: {
+    width: '48.5%',
+    borderRadius: 12,
+    borderWidth: 1,
+    padding: 10,
+    gap: 4,
+  },
+  rackCardTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  rackRoomNo: { fontSize: 13.5, fontWeight: '900', color: COLORS.textPrimary },
+  rackStatusTag: {
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 6,
+    backgroundColor: COLORS.surface,
     borderWidth: 1,
   },
-  rackNum: { fontSize: 12, fontWeight: '900' },
-  rackStatus: { fontSize: 10, fontWeight: '700', marginTop: 2 },
-  rackRate: { fontSize: 9.5, fontWeight: '700', color: COLORS.textSecondary, marginTop: 2 },
-  emptyText: { fontSize: 12, color: COLORS.textMuted, paddingVertical: 10 },
-  bookingRow: {
+  rackStatusText: { fontSize: 9.5, fontWeight: '800' },
+  rackRate: { fontSize: 11, fontWeight: '700', color: COLORS.textSecondary },
+  rackGuest: { fontSize: 11.5, fontWeight: '800', color: COLORS.textPrimary },
+  rackDates: { fontSize: 10, fontWeight: '600', color: COLORS.textSecondary },
+  rackActionsRow: { flexDirection: 'row', gap: 5, marginTop: 4 },
+  rackBtnDark: {
+    flex: 1,
+    backgroundColor: COLORS.espresso,
+    paddingVertical: 6,
+    borderRadius: 8,
+    alignItems: 'center',
+  },
+  rackBtnDarkText: { color: COLORS.goldBright, fontSize: 10.5, fontWeight: '800' },
+  rackBtnGold: {
+    paddingHorizontal: 10,
+    backgroundColor: COLORS.gold,
+    paddingVertical: 6,
+    borderRadius: 8,
+    alignItems: 'center',
+  },
+  rackBtnGoldText: { color: COLORS.espresso, fontSize: 10.5, fontWeight: '900' },
+  rackBtnEmerald: {
+    flex: 1,
+    backgroundColor: COLORS.emerald,
+    paddingVertical: 6,
+    borderRadius: 8,
+    alignItems: 'center',
+  },
+  rackBtnEmeraldText: { color: '#FFFFFF', fontSize: 10.5, fontWeight: '800' },
+  rackBtnOutline: {
+    flex: 1,
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    paddingVertical: 6,
+    borderRadius: 8,
+    alignItems: 'center',
+  },
+  rackBtnOutlineText: { color: COLORS.textPrimary, fontSize: 10.5, fontWeight: '800' },
+
+  tableRowCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 10,
-    borderTopWidth: 1,
-    borderTopColor: '#F1F5F9',
+    justifyContent: 'space-between',
+    padding: 10,
+    borderRadius: 11,
+    backgroundColor: COLORS.surfaceWarm,
+    borderWidth: 1,
+    borderColor: COLORS.borderLight,
+    gap: 8,
   },
-  guestName: { fontSize: 13, fontWeight: '800', color: COLORS.textPrimary },
-  bookingMeta: { fontSize: 11, color: COLORS.textSecondary, marginTop: 2 },
-  amountText: { fontSize: 13, fontWeight: '800', color: COLORS.textPrimary },
-  rowBadges: { flexDirection: 'row', gap: 5, marginTop: 4 },
-  miniBadge: { paddingHorizontal: 7, paddingVertical: 2.5, borderRadius: 6 },
-  miniBadgeText: { fontSize: 9.5, fontWeight: '800' },
+  tableGuest: { fontSize: 12.5, fontWeight: '800', color: COLORS.textPrimary },
+  tableMeta: { fontSize: 11, fontWeight: '600', color: COLORS.textSecondary, marginTop: 2 },
+  tableRightCol: { alignItems: 'flex-end', gap: 3 },
+  statusPill: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 8 },
+  pillBlue: { backgroundColor: COLORS.blueSoft },
+  pillEmerald: { backgroundColor: COLORS.emeraldSoft },
+  pillAmber: { backgroundColor: COLORS.amberSoft },
+  pillRose: { backgroundColor: COLORS.roseSoft },
+  pillGold: { backgroundColor: COLORS.goldSoft },
+  pillNeutral: { backgroundColor: '#E7E5E4' },
+  statusPillText: { fontSize: 10, fontWeight: '800', color: COLORS.textPrimary },
+  dueMiniText: { fontSize: 10.5, fontWeight: '800', color: COLORS.rose },
+  emptyBlockText: {
+    fontSize: 12,
+    color: COLORS.textMuted,
+    textAlign: 'center',
+    paddingVertical: 14,
+  },
+
+  quickGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  quickTile: {
+    width: '31.2%',
+    backgroundColor: COLORS.surfaceWarm,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: 12,
+    paddingVertical: 12,
+    paddingHorizontal: 6,
+    alignItems: 'center',
+    gap: 6,
+  },
+  quickTileDark: { backgroundColor: COLORS.espresso, borderColor: COLORS.espresso },
+  quickTileText: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: COLORS.textPrimary,
+    textAlign: 'center',
+  },
+
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 11, 8, 0.65)',
+    justifyContent: 'flex-end',
+  },
+  modalSheet: {
+    backgroundColor: COLORS.surface,
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    padding: 16,
+    gap: 12,
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.borderLight,
+    paddingBottom: 10,
+  },
+  modalTitle: { fontSize: 15, fontWeight: '900', color: COLORS.textPrimary },
+  modalLabel: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: COLORS.textSecondary,
+    textTransform: 'uppercase',
+    marginBottom: 6,
+  },
+  modalOption: {
+    padding: 10,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    backgroundColor: COLORS.surfaceWarm,
+    marginBottom: 6,
+  },
+  modalOptionActive: { borderColor: COLORS.gold, backgroundColor: COLORS.goldSoft },
+  modalOptTitle: { fontSize: 12.5, fontWeight: '800', color: COLORS.textPrimary },
+  modalOptSub: { fontSize: 11, color: COLORS.textSecondary, marginTop: 2 },
+  roomPickWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  roomPickChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderRadius: 9,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    backgroundColor: COLORS.surfaceWarm,
+  },
+  roomPickChipActive: { backgroundColor: COLORS.espresso, borderColor: COLORS.espresso },
+  roomPickText: { fontSize: 11.5, fontWeight: '700', color: COLORS.textPrimary },
+  roomPickTextActive: { color: COLORS.goldBright },
+  toggleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 12,
+    padding: 10,
+    borderRadius: 10,
+    backgroundColor: COLORS.surfaceWarm,
+  },
+  toggleText: { fontSize: 12, fontWeight: '700', color: COLORS.textPrimary, flex: 1 },
+  modalActions: { flexDirection: 'row', gap: 10, paddingTop: 6 },
+  modalCancelBtn: {
+    flex: 1,
+    paddingVertical: 11,
+    borderRadius: 11,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    alignItems: 'center',
+  },
+  modalCancelText: { fontSize: 12.5, fontWeight: '800', color: COLORS.textSecondary },
+  modalConfirmBtn: {
+    flex: 1.5,
+    paddingVertical: 11,
+    borderRadius: 11,
+    backgroundColor: COLORS.espresso,
+    alignItems: 'center',
+  },
+  modalConfirmText: { fontSize: 12.5, fontWeight: '800', color: COLORS.goldBright },
 });

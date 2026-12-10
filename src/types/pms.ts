@@ -286,18 +286,81 @@ export interface PosCategory {
   hotelId?: string;
   name: string;
   subcategories?: string[];
+  isActive?: boolean;
+}
+
+export interface PosTable {
+  id: string;
+  hotelId?: string;
+  tableNumber: string;
+  floor?: string;
+  capacity: number;
+  status?: 'Available' | 'Occupied' | 'Reserved' | 'Cleaning' | string;
+  isActive?: boolean;
+}
+
+export interface RoomBlock {
+  id: string;
+  hotelId?: string;
+  roomNumber: string;
+  startDate: string;
+  endDate: string;
+  reason?: string;
+}
+
+export interface CashHandover {
+  id: string;
+  hotelId?: string;
+  date: string;
+  amount: number;
+  handedBy?: string;
+  receivedBy?: string;
+  paymentMethod?: string;
+  notes?: string;
+  status?: string;
 }
 
 export interface PosItem {
   id: string;
   hotelId?: string;
+  code?: string;
   name: string;
   category: string;
   subcategory?: string;
+  subCategory?: string;
   price: number;
+  costPrice?: number;
   gstRate?: number;
+  taxRate?: number;
   isVeg?: boolean;
   isAvailable?: boolean;
+  available?: boolean;
+  isActive?: boolean;
+  kitchenStation?: 'Main Kitchen' | 'Tandoor' | 'Beverage Bar' | 'Bakery' | string;
+  prepTime?: number;
+  description?: string;
+  variants?: Array<{ name: string; price: number }>;
+  addons?: Array<{ name: string; price: number }>;
+  mealWindows?: string[];
+  stockTracking?: boolean;
+  currentStock?: number;
+}
+
+export interface PosOrderItem {
+  itemId: string;
+  name?: string;
+  itemName?: string;
+  quantity: number;
+  qty?: number;
+  price: number;
+  menuPrice?: number;
+  total: number;
+  taxRate?: number;
+  variant?: string;
+  addons?: string[];
+  notes?: string;
+  kitchenStation?: string;
+  itemStatus?: 'Pending' | 'Preparing' | 'Ready' | 'Served' | string;
 }
 
 export interface PosOrder {
@@ -305,29 +368,59 @@ export interface PosOrder {
   hotelId?: string;
   bookingId?: string;
   checkInId?: string;
+  checkinId?: string;
   orderNumber?: string;
-  orderType: string;
+  kotNumber?: string;
+  orderType: 'Dine In' | 'Takeaway' | 'Room Service' | string;
   roomNumber?: string;
   tableNumber?: string;
+  tableNo?: string;
+  pax?: number;
+  waiterName?: string;
   guestName?: string;
-  items: Array<{
-    itemId: string;
-    name?: string;
-    itemName?: string;
-    quantity: number;
-    price: number;
-    total: number;
-  }>;
+  customerName?: string;
+  customerPhone?: string;
+  items: PosOrderItem[];
   subtotal: number;
   discount?: number;
+  discountType?: 'Percent' | 'Fixed';
+  discountValue?: number;
+  packagingCharge?: number;
+  pickupTime?: string;
   taxAmount?: number;
   gstAmount?: number;
+  gstRate?: number;
+  isWithoutGst?: boolean;
   totalAmount: number;
   grandTotal?: number;
   postToRoomBill?: boolean;
-  paymentStatus: 'Paid' | 'Unpaid' | string;
+  isPaid?: boolean;
+  amountPaid?: number;
+  balanceDue?: number;
+  paymentStatus: 'Paid' | 'Partially Paid' | 'Unpaid' | 'Unpaid (Room Folio)' | string;
   paymentMethod?: string;
+  payments?: Array<{
+    id?: string;
+    method: string;
+    amount: number;
+    reference?: string;
+    date?: string;
+  }>;
   status: string;
+  kotStatus?: 'KOT Sent' | 'Kitchen Accepted' | 'Preparing' | 'Ready' | 'Served' | 'Cancelled' | string;
+  isOpenCheck?: boolean;
+  isHeld?: boolean;
+  instructions?: string;
+  voidReason?: string;
+  voidedAt?: string;
+  refundAmount?: number;
+  priceOverrides?: Array<{
+    name: string;
+    originalPrice: number;
+    newPrice: number;
+    reason?: string;
+    by?: string;
+  }>;
   date?: string;
   createdAt?: string;
   dateTime?: string;
@@ -590,6 +683,11 @@ export interface HotelProfile {
   earlyCheckInType?: 'hourly' | 'fixed';
   earlyCheckInHourlyRate?: number;
   earlyCheckInFixedRate?: number;
+  inHouseKitchenAvailable?: boolean;
+  inHouseRestaurantAvailable?: boolean;
+  posOutletName?: string;
+  posA4InvoiceEnabled?: boolean;
+  posDefaultInvoiceFormat?: 'thermal' | 'a4';
   status?: string;
   packageId?: string;
   subscriptionPlan?: string;
@@ -621,8 +719,11 @@ export interface PmsStateSnapshot {
   invoices: Invoice[];
   posItems: PosItem[];
   posCategories?: PosCategory[];
+  posTables?: PosTable[];
   posOrders: PosOrder[];
   posAdvanceBookings: any[];
+  roomBlocks?: RoomBlock[];
+  handovers?: CashHandover[];
   cleaningLogs: HousekeepingLog[];
   laundryOrders: LaundryOrder[];
   lostAndFound: LostFoundItem[];

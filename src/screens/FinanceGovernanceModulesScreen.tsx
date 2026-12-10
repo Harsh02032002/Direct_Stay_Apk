@@ -52,7 +52,6 @@ interface Props {
     | 'staff'
     | 'userList'
     | 'finance'
-    | 'reports'
     | 'auditLogs'
     | 'notifications'
     | 'profile';
@@ -1651,8 +1650,8 @@ export const FinanceGovernanceModulesScreen: React.FC<Props> = ({ moduleId }) =>
     );
   }
 
-  // ---------------- 4. AUDITS & REPORTS ----------------
-  if (moduleId === 'reports') {
+  // ---------------- 4. AUDITS & REPORTS (superseded by dedicated ReportsScreen.tsx) ----------------
+  if ((moduleId as string) === 'reports') {
     const activeNonReversedInvoices = state.invoices.filter(
       (i) =>
         i &&

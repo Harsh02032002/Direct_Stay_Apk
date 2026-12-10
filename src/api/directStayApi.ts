@@ -172,8 +172,11 @@ export async function fetchLiveHotelStateApi(
       invoices: byHotel(raw.invoices),
       posItems: byHotel(raw.posItems),
       posCategories: byHotel(raw.posCategories),
+      posTables: byHotel(raw.posTables),
       posOrders: byHotel(raw.posOrders),
       posAdvanceBookings: byHotel(raw.posAdvanceBookings),
+      roomBlocks: byHotel(raw.roomBlocks),
+      handovers: byHotel(raw.handovers),
       cleaningLogs: byHotel(raw.cleaningLogs),
       laundryOrders: byHotel(raw.laundryOrders),
       lostAndFound: byHotel(raw.lostAndFound || raw.lostAndFoundItems),
@@ -427,3 +430,33 @@ export const sendSalaryPayslipEmailApi = (session: AdminSession, payload: Record
 
 export const sendNightAuditSummaryEmailApi = (session: AdminSession, payload: Record<string, any>) =>
   postAuthedEmail(session, '/api/email/night-audit', payload);
+
+export async function runNightAuditApi(
+  session: AdminSession,
+  payload: { date: string; actualCash: number; notes?: string },
+  apiBaseUrl: string = LIVE_API_BASE_URL
+): Promise<{ ok: boolean; data?: any; error?: string }> {
+  try {
+    const res = await fetch(`${apiBaseUrl}/api/reports/night-audit`, {
+      method: 'POST',
+      headers: {
+        ...buildAuthHeaders(session),
+        'x-target-hotel-id': session.hotelId,
+      },
+      body: JSON.stringify({
+        hotelId: session.hotelId,
+        date: payload.date,
+        actualCash: payload.actualCash,
+        notes: payload.notes || '',
+        idempotencyKey: `NA-${session.hotelId}-${payload.date}-${Date.now()}`,
+      }),
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok || json?.success === false) {
+      return { ok: false, error: json?.error || `HTTP ${res.status}` };
+    }
+    return { ok: true, data: json };
+  } catch (err: any) {
+    return { ok: false, error: err?.message || 'Network error' };
+  }
+}
