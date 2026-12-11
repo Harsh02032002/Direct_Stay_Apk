@@ -1,3 +1,4 @@
+import { getTodayIst } from '../utils/reportingDates';
 import React, { useState, useEffect } from 'react';
 import {
   View,
@@ -552,7 +553,7 @@ export const FinanceGovernanceModulesScreen: React.FC<Props> = ({
           {hrmTab === 'attendance' && (
             <View style={styles.card}>
               <Text style={styles.cardTitle}>
-                Today&apos;s Staff Attendance ({new Date().toISOString().slice(0, 10)})
+                Today&apos;s Staff Attendance ({getTodayIst()})
               </Text>
               <ScrollView
                 horizontal
@@ -604,7 +605,7 @@ export const FinanceGovernanceModulesScreen: React.FC<Props> = ({
                             key={st}
                             onPress={async () => {
                               setAttendanceMap((prev) => ({ ...prev, [s.id]: st }));
-                              const todayKey = new Date().toISOString().slice(0, 10);
+                              const todayKey = getTodayIst();
                               const prevHist = ((s as any).attendanceHistory || {}) as Record<string, string>;
                               await updateStaffMember(s.id, {
                                 attendanceHistory: { ...prevHist, [todayKey]: st },
@@ -710,7 +711,7 @@ export const FinanceGovernanceModulesScreen: React.FC<Props> = ({
                     {
                       id: `lv-${Date.now()}`,
                       staffName: leaveStaff.trim(),
-                      date: new Date().toISOString().slice(0, 10),
+                      date: getTodayIst(),
                       reason: leaveReason.trim() || 'Personal Leave',
                       status: 'Pending',
                     },
@@ -1921,7 +1922,7 @@ export const FinanceGovernanceModulesScreen: React.FC<Props> = ({
           )}
 
           {repTab === 'nightaudit' && (() => {
-            const todayIso = new Date().toISOString().slice(0, 10);
+            const todayIso = getTodayIst();
             const occupiedNow = state.rooms.filter((r) => r.status === 'Occupied').length;
             const checkedOutToday = state.bookings.filter(
               (b) => b.isCompleted && b.checkOutDate === todayIso

@@ -14,6 +14,7 @@ import { COLORS } from '../theme/colors';
 import { SubTabStrip } from '../components/SubTabStrip';
 import { DateFilterBar, matchesQuickDateFilter, QuickDateFilter } from '../components/DateFilterBar';
 import { formatMoney, normalizeBillSettings, r2 } from '../utils/billCalculator';
+import { getTodayIst } from '../utils/reportingDates';
 
 interface Props {
   moduleId: 'housekeeping' | 'inventory' | 'otaManager';
@@ -67,7 +68,7 @@ export const ServiceStoreModulesScreen: React.FC<Props> = ({ moduleId }) => {
   >('terminal');
   const [advGuest, setAdvGuest] = useState('');
   const [advPhone, setAdvPhone] = useState('');
-  const [advDate, setAdvDate] = useState(new Date().toISOString().slice(0, 10));
+  const [advDate, setAdvDate] = useState(getTodayIst());
   const [advPax, setAdvPax] = useState('10');
   const [advMenu, setAdvMenu] = useState('');
   const [advTotal, setAdvTotal] = useState('');

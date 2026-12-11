@@ -20,6 +20,7 @@ import {
 } from './billCalculator';
 import { collectStayCharges, CollectStayInput, CollectStayResult } from './folioCollector';
 import { GrcPrintData, InvoicePrintData, PrintHotel } from './printTemplates';
+import { getTodayIst } from './reportingDates';
 
 type AnyRec = Record<string, any>;
 
@@ -145,7 +146,7 @@ export function buildInvoiceRecord(params: {
   extra?: AnyRec;
 }): AnyRec {
   const b = params.bill;
-  const today = params.dateCreated || new Date().toISOString().slice(0, 10);
+  const today = params.dateCreated || getTodayIst();
   return {
     id: params.id,
     invoiceNumber: params.invoiceNumber,
@@ -266,7 +267,7 @@ export function toInvoicePrintData(params: {
   return {
     hotel: hotelToPrintHotel(params.hotel),
     invoiceNumber: params.invoiceNumber,
-    invoiceDate: formatDateLabel(params.invoiceDate || new Date().toISOString().slice(0, 10)),
+    invoiceDate: formatDateLabel(params.invoiceDate || getTodayIst()),
     reservationNo: String(b.bookingNo || b.id || c.bookingId || c.id || ''),
     guestName: String(c.guestName || b.guestName || b.customerName || 'Guest'),
     guestMobile: String(c.mobile || c.phone || b.mobile || ''),
@@ -540,7 +541,7 @@ export function toGrcPrintData(params: {
   return {
     hotel: hotelToPrintHotel(h),
     regNo: params.regNo,
-    date: ddmmyyyy(c.checkInDate || b.checkInDate || new Date().toISOString().slice(0, 10)),
+    date: ddmmyyyy(c.checkInDate || b.checkInDate || getTodayIst()),
     guestName: String(c.guestName || b.customerName || b.guestName || ''),
     address: String(c.address || b.address || ''),
     city: String(c.city || b.city || ''),
