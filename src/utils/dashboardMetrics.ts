@@ -416,11 +416,82 @@ function computeDayRevenue(
   };
 }
 
+/**
+ * Walk-in check-ins are saved only as check-in records (no booking record). Web /admin adds
+ * them to its booking list (hydrateBookingsRoomsInvoices → mapStandaloneCheckinToRecord), so
+ * we do the same here; otherwise Arrivals, In-house, Departures and dues miss walk-in guests.
+ * Money fields stay on the check-in record (found via checkinByBookingId by the same id), so
+ * the synthetic booking carries no payments or services of its own and nothing is counted twice.
+ */
+function isCheckinCoveredByBooking(c: GuestCheckIn, bookings: Booking[]): boolean {
+  return bookings.some(
+    (b) =>
+      b.id === c.id ||
+      (c.bookingId && String(c.bookingId) === String(b.id)) ||
+      (b.roomNumber === c.roomNumber &&
+        b.checkInDate === c.checkInDate &&
+        (b.guestName === c.guestName || b.customerName === c.guestName))
+  );
+}
+
+function standaloneCheckinToBooking(c: GuestCheckIn): Booking {
+  const checkedOut =
+    String(c.status || '').trim().toLowerCase() === 'checked out' || Boolean(c.checkedOutDateTime);
+  const nights = Math.max(1, Number(c.nights) || diffDaysYmd(c.checkInDate, c.checkOutDate) || 1);
+  const rooms = Array.isArray(c.bookedRooms) && c.bookedRooms.length > 0
+    ? c.bookedRooms.map((r: any) => String(r?.roomNumber ?? r?.number ?? r ?? '').trim()).filter(Boolean)
+    : String(c.roomNumber || '').split(',').map((r) => r.trim()).filter(Boolean);
+  return {
+    id: c.id,
+    bookingNo: c.grcNumber || c.id,
+    grcNumber: c.grcNumber,
+    guestName: c.guestName || 'Guest',
+    mobile: c.mobile || c.phone || '',
+    email: c.email || '',
+    aadhaarNumber: c.aadhaarNumber || '',
+    idType: c.idType,
+    idNumber: c.idNumber,
+    address: c.address || '',
+    companyName: c.companyName,
+    gstNumber: c.gstNumber,
+    checkInDate: c.checkInDate,
+    checkInTime: c.checkInTime,
+    arrivalTime: c.arrivalTime,
+    checkOutDate: c.checkOutDate,
+    checkOutTime: c.checkOutTime,
+    nights,
+    adults: Math.max(1, Number(c.adults) || 1),
+    children: Math.max(0, Number(c.children) || 0),
+    roomNumber: c.roomNumber || rooms.join(', '),
+    roomNumbers: rooms.length > 0 ? rooms : undefined,
+    roomType: c.roomType || '',
+    advanceAmount: 0,
+    payments: [],
+    otherServices: [],
+    paymentMethod: c.paymentMethod || '',
+    bookingSource: c.bookingSource || 'Walk-in',
+    bookingType: c.bookingType,
+    isSameDayStay: c.isSameDayStay,
+    status: checkedOut ? 'Checked Out' : 'Checked In',
+    isCheckedIn: !checkedOut,
+    bookingDate: c.checkInDate,
+  };
+}
+
+function withStandaloneCheckins(state: PmsStateSnapshot): PmsStateSnapshot {
+  const bookings = state.bookings || [];
+  const extra = (state.checkins || [])
+    .filter((c) => c && c.id && !isCheckinCoveredByBooking(c, bookings))
+    .map(standaloneCheckinToBooking);
+  return extra.length > 0 ? { ...state, bookings: [...bookings, ...extra] } : state;
+}
+
 export function computeDashboardMetrics(
   state: PmsStateSnapshot,
   hotelProfile: HotelProfile | null,
   selectedDateInput?: string
 ): DashboardMetricsResult {
+  state = withStandaloneCheckins(state);
   const todayIst = getTodayIst();
   const effectiveDate =
     selectedDateInput && /^\d{4}-\d{2}-\d{2}$/.test(selectedDateInput)
