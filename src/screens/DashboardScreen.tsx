@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   View,
   Text,
@@ -48,6 +48,11 @@ import {
 } from '../components/DesignSystemUI';
 import { CustomDateRangeModal } from '../components/CustomDateRangeModal';
 import { SettlePaymentSheet } from '../components/SettlePaymentSheet';
+import { PromoBannerCarousel } from '../components/PromoBannerCarousel';
+import { SupportChatModal } from '../components/SupportChatModal';
+import { saveTheme } from '../theme/hotelTheme';
+import { platformApi } from '../api/platformApi';
+import { MessageCircle } from 'lucide-react-native';
 
 export interface PosRoomServiceTarget {
   bookingId?: string;
@@ -94,7 +99,18 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
     assignRoomToBooking,
     transferGuestRoom,
     recordStayPayment,
+    session,
   } = usePms();
+  const [chatOpen, setChatOpen] = useState(false);
+
+  // Keep this hotel's colours on the device; they apply the next time the app starts.
+  useEffect(() => {
+    if (!session) return;
+    platformApi
+      .theme(session)
+      .then((r) => saveTheme(r.theme))
+      .catch(() => {});
+  }, [session]);
 
   const todayIst = getTodayIst();
   const [datePreset, setDatePreset] = useState<DatePresetId>('today');
@@ -439,11 +455,16 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
         location={`${hotelProfile?.name || 'DirectStay Property'} · ${hotelCity}`}
         title="Admin dashboard"
         rightSlot={
-          onOpenPropertySwitch ? (
-            <TouchableOpacity onPress={onOpenPropertySwitch} style={styles.switchPill}>
-              <Text style={styles.switchPillText}>Switch</Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <TouchableOpacity onPress={() => setChatOpen(true)} style={styles.switchPill} accessibilityLabel="Help and live chat">
+              <MessageCircle size={14} color={COLORS.goldDark} />
             </TouchableOpacity>
-          ) : null
+            {onOpenPropertySwitch ? (
+              <TouchableOpacity onPress={onOpenPropertySwitch} style={styles.switchPill}>
+                <Text style={styles.switchPillText}>Switch</Text>
+              </TouchableOpacity>
+            ) : null}
+          </View>
         }
       />
 
@@ -514,6 +535,9 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
           </View>
         </TouchableOpacity>
       </View>
+
+      {/* Promotional banners from DirectStay (SuperAdmin) */}
+      <PromoBannerCarousel session={session} />
 
       {/* Subscription Reminder (only when <= 15 days left) */}
       {showExpiryWarning ? (
@@ -1021,6 +1045,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
           </View>
         </View>
       </Modal>
+      <SupportChatModal visible={chatOpen} onClose={() => setChatOpen(false)} session={session} hotelName={hotelProfile?.name} />
     </ScrollView>
   );
 };

@@ -25,7 +25,7 @@ export async function clearAdminSession(): Promise<void> {
   await AsyncStorage.removeItem(SESSION_STORAGE_KEY);
 }
 
-function buildAuthHeaders(session: AdminSession, includeJsonContentType = true): Record<string, string> {
+export function buildAuthHeaders(session: AdminSession, includeJsonContentType = true): Record<string, string> {
   const headers: Record<string, string> = {
     Accept: 'application/json',
     'x-session-token': session.token,
