@@ -16,6 +16,7 @@ import { usePms } from '../context/PmsContext';
 import { AdminModuleId } from '../types/pms';
 import type { FrontSubMode } from '../screens/FrontDeskScreen';
 import { EditorialListRow, EmptyStateCard, formatInr, getInitials } from './DesignSystemUI';
+import { withStandaloneCheckins } from '../utils/dashboardMetrics';
 
 interface GlobalSearchModalProps {
   visible: boolean;
@@ -32,13 +33,15 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
 }) => {
   const insets = useSafeAreaInsets();
   const { state, hotelProfile } = usePms();
+  // Walk-in check-ins have no booking record; include them like web /admin does.
+  const allBookings = React.useMemo(() => withStandaloneCheckins(state).bookings, [state]);
   const [query, setQuery] = useState('');
   const [scope, setScope] = useState<SearchScope>('all');
 
   const q = query.trim().toLowerCase();
 
   const matches = useMemo(() => {
-    const bookings = state.bookings
+    const bookings = allBookings
       .filter((b) => {
         if (!q) return true;
         return `${b.guestName || ''} ${b.customerName || ''} ${b.mobile || ''} ${b.roomNumber || ''} ${b.bookingNo || b.id}`
@@ -68,14 +71,14 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
     // Distinct guests derived from bookings
     const seen = new Set<string>();
     const guests: Array<{ name: string; mobile: string; stays: number; lastRoom: string }> = [];
-    for (const b of state.bookings) {
+    for (const b of allBookings) {
       const name = (b.guestName || b.customerName || '').trim();
       const mob = (b.mobile || '').trim();
       const key = `${name.toLowerCase()}|${mob}`;
       if (!name || seen.has(key)) continue;
       if (q && !`${name} ${mob}`.toLowerCase().includes(q)) continue;
       seen.add(key);
-      const count = state.bookings.filter(
+      const count = allBookings.filter(
         (x) => (x.guestName || x.customerName || '').trim().toLowerCase() === name.toLowerCase()
       ).length;
       guests.push({ name, mobile: mob || 'No phone', stays: count, lastRoom: b.roomNumber || '-' });
@@ -83,7 +86,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
     }
 
     return { guests, bookings, rooms, invoices };
-  }, [q, state.bookings, state.rooms, state.invoices]);
+  }, [q, allBookings, state.rooms, state.invoices]);
 
   const totalCount =
     matches.guests.length +

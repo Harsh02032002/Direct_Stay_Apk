@@ -44,6 +44,7 @@ import { CollectStayResult, stayNights } from '../utils/folioCollector';
 import { buildStayBill, toInvoicePrintData } from '../utils/stayBilling';
 import { InvoicePrintData, renderInvoiceHtml } from '../utils/printTemplates';
 import { mobilePrint } from '../utils/mobilePrint';
+import { withStandaloneCheckins } from '../utils/dashboardMetrics';
 
 function isInvoiceLockedNoGst(inv: Invoice): boolean {
   return (
@@ -258,6 +259,8 @@ function buildInvoiceViewAndPrintData(
 
 export const InvoicesScreen: React.FC = () => {
   const { session, state, hotelProfile, generateSeparateOrNewInvoice, undoCheckout } = usePms();
+  // Walk-in check-ins have no booking record; include them like web /admin does.
+  const allBookings = React.useMemo(() => withStandaloneCheckins(state).bookings, [state]);
   const billSettings = normalizeBillSettings(hotelProfile);
 
   const [subTab, setSubTab] = useState<'all' | 'gst' | 'nogst' | 'unpaid' | 'credit_notes'>('all');
@@ -328,7 +331,7 @@ export const InvoicesScreen: React.FC = () => {
     }
   };
   const [generatorOpen, setGeneratorOpen] = useState(false);
-  const [selectedBookingId, setSelectedBookingId] = useState(state.bookings[0]?.id || '');
+  const [selectedBookingId, setSelectedBookingId] = useState(allBookings[0]?.id || '');
   const [genWithGst, setGenWithGst] = useState(true);
   const [genIncludeServices, setGenIncludeServices] = useState(true);
   const [generating, setGenerating] = useState(false);
@@ -410,7 +413,7 @@ export const InvoicesScreen: React.FC = () => {
 
   // Live preview for Separate / New Invoice Generator Modal using Single Bill Calculator
   const genPreview = (() => {
-    const bkg = state.bookings.find((b) => b.id === selectedBookingId);
+    const bkg = allBookings.find((b) => b.id === selectedBookingId);
     const chk = state.checkins.find(
       (c) => c.bookingId === selectedBookingId || c.id === selectedBookingId
     );
@@ -496,8 +499,8 @@ export const InvoicesScreen: React.FC = () => {
         </View>
         <TouchableOpacity
           onPress={() => {
-            if (!selectedBookingId && state.bookings[0]) {
-              setSelectedBookingId(state.bookings[0].id);
+            if (!selectedBookingId && allBookings[0]) {
+              setSelectedBookingId(allBookings[0].id);
             }
             setGeneratorOpen(true);
           }}
@@ -1069,7 +1072,7 @@ export const InvoicesScreen: React.FC = () => {
               style={{ marginBottom: 12 }}
             >
               <View style={{ flexDirection: 'row', gap: 8 }}>
-                {state.bookings.map((b) => {
+                {allBookings.map((b) => {
                   const sel = selectedBookingId === b.id;
                   return (
                     <TouchableOpacity

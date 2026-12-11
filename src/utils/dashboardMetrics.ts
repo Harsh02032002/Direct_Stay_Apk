@@ -478,7 +478,7 @@ function standaloneCheckinToBooking(c: GuestCheckIn): Booking {
   };
 }
 
-function withStandaloneCheckins(state: PmsStateSnapshot): PmsStateSnapshot {
+export function withStandaloneCheckins(state: PmsStateSnapshot): PmsStateSnapshot {
   const bookings = state.bookings || [];
   const extra = (state.checkins || [])
     .filter((c) => c && c.id && !isCheckinCoveredByBooking(c, bookings))

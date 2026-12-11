@@ -17,6 +17,7 @@ import { usePms } from '../context/PmsContext';
 import { COLORS } from '../theme/colors';
 import { Room, RoomStatus } from '../types/pms';
 import { SubTabStrip } from '../components/SubTabStrip';
+import { withStandaloneCheckins } from '../utils/dashboardMetrics';
 
 const STATUS_FILTERS: Array<'All' | RoomStatus> = [
   'All',
@@ -50,6 +51,8 @@ interface RoomsScreenProps {
 
 export const RoomsScreen: React.FC<RoomsScreenProps> = ({ initialSubTab, initialNavTick }) => {
   const { state, updateRoomStatusOrRate, addRoomEntity, addBulkRooms, updateRoomAmenities } = usePms();
+  // Walk-in check-ins have no booking record; include them like web /admin does.
+  const allBookings = React.useMemo(() => withStandaloneCheckins(state).bookings, [state]);
   const { width } = useWindowDimensions();
   const cardWidth = Math.floor((width - 24 - 10) / 2);
 
@@ -269,9 +272,11 @@ export const RoomsScreen: React.FC<RoomsScreenProps> = ({ initialSubTab, initial
           <ScrollView contentContainerStyle={styles.grid}>
             {filteredRooms.map((rm) => {
               const palette = statusColors(rm.status);
-              const activeStay = state.bookings.find(
+              const activeStay = allBookings.find(
                 (b) =>
-                  b.roomNumber === rm.number &&
+                  (b.roomNumber === rm.number ||
+                    (b.roomNumbers || []).includes(rm.number) ||
+                    String(b.roomNumber || '').split(',').map((x) => x.trim()).includes(rm.number)) &&
                   (b.isCheckedIn || b.status === 'Checked In') &&
                   !b.isCompleted
               );

@@ -55,6 +55,7 @@ import {
   openUpiPaymentSafe,
   openWhatsAppSafe,
 } from '../utils/iosPlatformHelpers';
+import { withStandaloneCheckins } from '../utils/dashboardMetrics';
 
 interface Props {
   moduleId:
@@ -107,6 +108,8 @@ export const FinanceGovernanceModulesScreen: React.FC<Props> = ({
     markAllNotificationsRead,
   } = usePms();
 
+  // Walk-in check-ins have no booking record; include them like web /admin does.
+  const allBookings = React.useMemo(() => withStandaloneCheckins(state).bookings, [state]);
   const billSettings = normalizeBillSettings(hotelProfile);
 
   const [dateFilter, setDateFilter] = useState<QuickDateFilter>('all');
@@ -893,7 +896,7 @@ export const FinanceGovernanceModulesScreen: React.FC<Props> = ({
     const receivedByMode = { cash: 0, upi: 0, card: 0, bank: 0 };
 
     // 1. Stays & Primary Invoices (single bill calculator avoids double counting)
-    state.bookings
+    allBookings
       .filter((b) => b.status !== 'Cancelled')
       .forEach((b) => {
         const primaryInv = state.invoices.find(
@@ -1706,6 +1709,9 @@ export const FinanceGovernanceModulesScreen: React.FC<Props> = ({
           {finTab === 'pl' && (() => {
             const totalGstCollected = state.invoices
               .filter((i) => i.documentType !== 'CreditNote' && i.invoiceStatus !== 'Superseded')
+              .filter((i) =>
+                matchesQuickDateFilter(i.dateCreated || i.date || '', dateFilter, fromDate, toDate)
+              )
               .reduce((s, i) => s + (Number(i.taxAmount ?? i.gst) || 0), 0);
             return (
               <View style={styles.card}>
@@ -1924,7 +1930,7 @@ export const FinanceGovernanceModulesScreen: React.FC<Props> = ({
           {repTab === 'nightaudit' && (() => {
             const todayIso = getTodayIst();
             const occupiedNow = state.rooms.filter((r) => r.status === 'Occupied').length;
-            const checkedOutToday = state.bookings.filter(
+            const checkedOutToday = allBookings.filter(
               (b) => b.isCompleted && b.checkOutDate === todayIso
             ).length;
             const noShows = state.bookings.filter(

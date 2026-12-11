@@ -24,6 +24,7 @@ import {
 import { formatMoney, normalizeBillSettings, r2 } from './billCalculator';
 import { buildStayBill } from './stayBilling';
 import { resolveOrderItemName, resolveOrderItemQty } from './posBilling';
+import { withStandaloneCheckins } from './dashboardMetrics';
 
 export type ReportViewId =
   | 'daily_collection_sheet'
@@ -496,7 +497,9 @@ export function computeReportsBundle(params: {
   searchQuery?: string;
   gstBillFilter?: 'ALL' | 'WITH_GST' | 'WITHOUT_GST';
 }) {
-  const { state, hotelProfile, fromDate, toDate } = params;
+  const { hotelProfile, fromDate, toDate } = params;
+  // Walk-in check-ins have no booking record; add them so every report sees them (same as web /admin).
+  const state = withStandaloneCheckins(params.state);
   const q = String(params.searchQuery || '').trim().toLowerCase();
   const gstFilter = params.gstBillFilter || 'ALL';
   const billSettings = normalizeBillSettings(hotelProfile);
