@@ -38,7 +38,7 @@ import { showToast } from './src/utils/toast';
 import { AdminModuleId } from './src/types/pms';
 import { COLORS } from './src/theme/colors';
 import { registerDevicePush, listenForNotificationTaps } from './src/utils/pushNotifications';
-import { LIVE_API_BASE_URL } from './src/api/directStayApi';
+import { LIVE_API_BASE_URL, buildAuthHeaders } from './src/api/directStayApi';
 
 // Ensure EVERY Alert.alert across all 17 modules visibly surfaces as a Toast (especially on Web where RNW Alert is a no-op)
 const originalAlert = Alert.alert.bind(Alert);
@@ -269,6 +269,17 @@ const AdminMobileShell: React.FC = () => {
             onSelectModule={(m) => navigateModule(m)}
             onOpenPropertySwitch={() => setPropertyModalOpen(true)}
             onLogout={logout}
+            onRequestAccountDeletion={async () => {
+              if (!session?.token) throw new Error('Please sign in again.');
+              const res = await fetch(`${LIVE_API_BASE_URL}/api/public/account-deletion-request`, {
+                method: 'POST',
+                headers: buildAuthHeaders(session),
+                body: JSON.stringify({ scope: 'hotel', reason: 'Requested from the mobile app' }),
+              });
+              const data = await res.json().catch(() => ({}));
+              if (!res.ok || !data?.success) throw new Error(data?.error || `Request failed (${res.status})`);
+              return String(data.requestId || '');
+            }}
           />
         )}
         {(activeModule === 'stayOverview' || activeModule === 'bookingEngine') && (

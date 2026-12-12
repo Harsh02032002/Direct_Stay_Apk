@@ -72,14 +72,15 @@ jobs:
           sed -i 's/\r$//' android/gradlew
           chmod +x android/gradlew
 
-      - name: Build Signed Android Release APK
+      - name: Build Signed Android Release APK and Play Store AAB
         working-directory: ./android
-        run: ./gradlew assembleRelease --no-daemon -Dorg.gradle.jvmargs="-Xmx4096m -XX:MaxMetaspaceSize=1024m"
+        run: ./gradlew assembleRelease bundleRelease --no-daemon -Dorg.gradle.jvmargs="-Xmx4096m -XX:MaxMetaspaceSize=1024m"
 
       - name: Prepare Signed APK Output
         run: |
           mkdir -p dist-apk
           cp android/app/build/outputs/apk/release/app-release.apk dist-apk/DirectStay-Admin.apk
+          cp android/app/build/outputs/bundle/release/app-release.aab dist-apk/DirectStay-Admin.aab
           ls -lh dist-apk/
 
       - name: Upload DirectStay Admin Signed APK Artifact
@@ -87,6 +88,14 @@ jobs:
         with:
           name: DirectStay-Admin-APK
           path: dist-apk/DirectStay-Admin.apk
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Upload Play Store bundle (AAB) Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: DirectStay-Admin-AAB
+          path: dist-apk/DirectStay-Admin.aab
           if-no-files-found: error
           retention-days: 90
 

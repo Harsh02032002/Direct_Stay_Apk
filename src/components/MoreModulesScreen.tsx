@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { View, Text, TextInput, TouchableOpacity, ScrollView, StyleSheet } from 'react-native';
+import { View, Text, TextInput, TouchableOpacity, ScrollView, StyleSheet, Alert } from 'react-native';
 import {
   BedDouble,
   Bell,
@@ -19,6 +19,7 @@ import {
   ShieldCheck,
   Sparkles,
   Users,
+  UserX,
   UtensilsCrossed,
   Wallet,
   X,
@@ -63,6 +64,8 @@ interface MoreModulesScreenProps {
   onSelectModule: (mod: AdminModuleId) => void;
   onOpenPropertySwitch: () => void;
   onLogout: () => void;
+  /** Sends an account deletion request to DirectStay (Google Play requirement). */
+  onRequestAccountDeletion?: () => Promise<string>;
 }
 
 export const MoreModulesScreen: React.FC<MoreModulesScreenProps> = ({
@@ -72,6 +75,7 @@ export const MoreModulesScreen: React.FC<MoreModulesScreenProps> = ({
   onSelectModule,
   onOpenPropertySwitch,
   onLogout,
+  onRequestAccountDeletion,
 }) => {
   const [query, setQuery] = useState('');
   const q = query.trim().toLowerCase();
@@ -201,6 +205,48 @@ export const MoreModulesScreen: React.FC<MoreModulesScreenProps> = ({
           </View>
         </TouchableOpacity>
         <View style={styles.divider} />
+        {onRequestAccountDeletion && (
+          <>
+            <TouchableOpacity
+              activeOpacity={0.8}
+              onPress={() =>
+                Alert.alert(
+                  'Delete account?',
+                  'This sends a request to DirectStay to permanently delete your hotel account and its data. We verify it with your registered mobile or e-mail and finish within 30 days. GST invoices and payment records are kept as tax law requires.',
+                  [
+                    { text: 'Cancel', style: 'cancel' },
+                    {
+                      text: 'Request deletion',
+                      style: 'destructive',
+                      onPress: () => {
+                        onRequestAccountDeletion()
+                          .then((ref) =>
+                            Alert.alert('Request sent', `Reference: ${ref}\nOur team will contact you on your registered number or e-mail.`),
+                          )
+                          .catch((e) =>
+                            Alert.alert(
+                              'Could not send',
+                              `${e?.message || 'Please try again.'}\nYou can also open directstay.online/delete-account or e-mail contact@directstay.online.`,
+                            ),
+                          );
+                      },
+                    },
+                  ],
+                )
+              }
+              style={styles.utilRow}
+            >
+              <View style={[styles.utilIco, { backgroundColor: COLORS.roseSoft }]}>
+                <UserX size={17} color={COLORS.rose} strokeWidth={1.8} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.utilTitle, { color: COLORS.rose }]}>Delete account</Text>
+                <Text style={styles.utilSub}>Ask DirectStay to delete your account and data</Text>
+              </View>
+            </TouchableOpacity>
+            <View style={styles.divider} />
+          </>
+        )}
         <TouchableOpacity activeOpacity={0.8} onPress={onLogout} style={styles.utilRow}>
           <View style={[styles.utilIco, { backgroundColor: COLORS.roseSoft }]}>
             <LogOut size={17} color={COLORS.rose} strokeWidth={1.8} />
