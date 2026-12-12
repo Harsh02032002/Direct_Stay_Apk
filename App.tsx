@@ -37,6 +37,8 @@ import { ToastOverlay } from './src/components/ToastOverlay';
 import { showToast } from './src/utils/toast';
 import { AdminModuleId } from './src/types/pms';
 import { COLORS } from './src/theme/colors';
+import { registerDevicePush, listenForNotificationTaps } from './src/utils/pushNotifications';
+import { LIVE_API_BASE_URL } from './src/api/directStayApi';
 
 // Ensure EVERY Alert.alert across all 17 modules visibly surfaces as a Toast (especially on Web where RNW Alert is a no-op)
 const originalAlert = Alert.alert.bind(Alert);
@@ -105,6 +107,23 @@ const AdminMobileShell: React.FC = () => {
       })
       .catch(() => {});
   }, []);
+
+  // Push notifications: register this phone for the logged-in hotel/role.
+  useEffect(() => {
+    if (!session?.token) return;
+    void registerDevicePush(session, LIVE_API_BASE_URL);
+  }, [session?.token, session?.hotelId]);
+
+  // Tapping a notification opens the matching module (linkPath like /admin/reports).
+  useEffect(() => {
+    if (!session?.token) return;
+    const known: AdminModuleId[] = ['dashboard', 'stayOverview', 'frontDesk', 'invoice', 'rooms', 'housekeeping', 'bookingEngine', 'staff', 'userList', 'pos', 'inventory', 'otaManager', 'finance', 'reports', 'auditLogs', 'notifications', 'profile', 'more'];
+    return listenForNotificationTaps((link) => {
+      const seg = link.replace(/^https?:\/\/[^/]+/, '').split('?')[0].split('/').filter(Boolean);
+      const mod = (seg[0] === 'admin' ? seg[1] : seg[0]) as AdminModuleId;
+      setActiveModule(known.includes(mod) ? mod : 'dashboard');
+    });
+  }, [session?.token]);
 
   const navigateModule = (
     mod: AdminModuleId,

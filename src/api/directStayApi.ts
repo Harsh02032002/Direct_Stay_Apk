@@ -1,5 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { AdminSession, Invoice, PmsStateSnapshot } from '../types/pms';
+import { unregisterDevicePush } from '../utils/pushNotifications';
 
 // Live DirectStay Production Backend (1:1 same APIs used by https://directstay.online/admin)
 export const LIVE_API_BASE_URL = 'https://directstay.online';
@@ -129,6 +130,7 @@ export async function logoutHotelAdminApi(
   session: AdminSession | null,
   apiBaseUrl: string = LIVE_API_BASE_URL
 ): Promise<void> {
+  await unregisterDevicePush(session, apiBaseUrl);
   if (session?.token) {
     try {
       await fetch(`${apiBaseUrl}/api/auth/logout`, {
