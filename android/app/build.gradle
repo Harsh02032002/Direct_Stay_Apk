@@ -88,7 +88,7 @@ android {
 
     namespace 'com.directstay.admin'
     defaultConfig {
-        applicationId 'com.directstay.admin'
+        applicationId 'com.hotelpms.directstay'
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode((System.getenv("VERSION_CODE") ?: "11").toInteger())

@@ -7,7 +7,7 @@
 <apkBuildConfig version="1.0" project="directstay-admin-mobile">
   <application>
     <name>DirectStay Admin</name>
-    <packageId>com.directstay.admin</packageId>
+    <packageId>com.hotelpms.directstay</packageId>
     <versionName>1.0.0</versionName>
     <versionCode>1</versionCode>
     <portalScope>/admin</portalScope>

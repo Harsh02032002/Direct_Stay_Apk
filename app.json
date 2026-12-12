@@ -39,7 +39,7 @@
       }
     },
     "android": {
-      "package": "com.directstay.admin",
+      "package": "com.hotelpms.directstay",
       "versionCode": 11,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
