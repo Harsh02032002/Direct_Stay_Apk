@@ -410,6 +410,95 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
     },
   ];
 
+  const subscriptionDaysLeft = daysRemainingSafe(hotelProfile?.subscriptionEndDate);
+  // Whole-panel summary (every /admin module at a glance, grouped)
+  const isLiveStatus = (st?: string) => !/cancel|no-?show|checked-?out|completed/i.test(String(st || ''));
+  const advanceBookings = state.bookings.filter(
+    (b: any) => isLiveStatus(b.status) && !b.isCheckedIn && String(b.checkInDate || '').slice(0, 10) > todayIst
+  ).length;
+  const otaBookingsToday = state.bookings.filter(
+    (b: any) =>
+      String(b.createdAt || b.bookingDate || '').slice(0, 10) === todayIst &&
+      b.bookingSource &&
+      !/direct|walk|front|website|phone/i.test(String(b.bookingSource))
+  ).length;
+  const openPosOrders = state.posOrders.filter(
+    (o: any) => !/paid|settled|completed|cancel|closed/i.test(String(o.status || o.paymentStatus || ''))
+  ).length;
+  const pendingLaundry = (state.laundryOrders || []).filter(
+    (l) => !/deliver|complete|returned|closed/i.test(String(l.status || ''))
+  ).length;
+  const pendingHkTasks = (state.cleaningLogs || []).filter(
+    (l) => !/cleaned|inspected|completed/i.test(String(l.status || ''))
+  ).length;
+  const pettyBalance = (state.pettyCash || []).reduce(
+    (sum, r) => sum + (/out/i.test(String(r.type || '')) ? -1 : 1) * Number(r.amount || 0),
+    0
+  );
+  const bankBalance = (state.cashBankAccounts || []).reduce((sum, a) => sum + Number(a.balance || 0), 0);
+  const blockedCount = metrics.rackCounts.Blocked || 0;
+
+  const panelSummary: Array<{
+    title: string;
+    items: Array<{ label: string; value: string; tone?: 'danger' | 'gold' | 'success'; onPress: () => void }>;
+  }> = [
+    {
+      title: 'Front office',
+      items: [
+        { label: 'In-house', value: String(metrics.inHouseRoomsCount), onPress: () => onNavigateModule('frontDesk', 'inhouse') },
+        { label: 'Arrivals', value: String(metrics.arrivalsTodayCount), onPress: () => onNavigateModule('frontDesk', 'reservations') },
+        { label: 'Departures', value: String(metrics.departuresTodayCount), tone: departuresPending > 0 ? 'gold' : undefined, onPress: () => onNavigateModule('frontDesk', 'inhouse') },
+        { label: 'Advance bookings', value: String(advanceBookings), onPress: () => onNavigateModule('frontDesk', 'reservations') },
+        { label: 'No room assigned', value: String(metrics.unassignedBookings.length), tone: metrics.unassignedBookings.length > 0 ? 'gold' : undefined, onPress: () => onNavigateModule('frontDesk', 'reservations') },
+        { label: 'Guests', value: String(new Set(state.checkins.map((c: any) => c.mobile).filter(Boolean)).size), onPress: () => onNavigateModule('frontDesk', 'guests') },
+      ],
+    },
+    {
+      title: 'Rooms',
+      items: [
+        { label: 'Vacant', value: String(metrics.rackCounts.Available || 0), tone: 'success', onPress: () => onNavigateModule('rooms') },
+        { label: 'Occupied', value: String(metrics.rackCounts.Occupied || 0), onPress: () => onNavigateModule('rooms') },
+        { label: 'Reserved', value: String(metrics.rackCounts.Booked || 0), onPress: () => onNavigateModule('rooms') },
+        { label: 'Dirty', value: String(metrics.rackCounts.Dirty || 0), tone: (metrics.rackCounts.Dirty || 0) > 0 ? 'gold' : undefined, onPress: () => onNavigateModule('housekeeping') },
+        { label: 'Out of order', value: String(blockedCount), tone: blockedCount > 0 ? 'danger' : undefined, onPress: () => onNavigateModule('rooms', 'blocked') },
+        { label: 'Occupancy', value: `${metrics.occupancyPct}%`, onPress: () => onNavigateModule('rooms') },
+      ],
+    },
+    {
+      title: 'Billing & finance',
+      items: [
+        { label: 'Collection', value: formatInr(serverCollectionTotal), tone: 'success', onPress: () => onNavigateModule('reports') },
+        { label: 'Pending due', value: formatInr(serverPendingDue), tone: serverPendingDue > 0 ? 'danger' : undefined, onPress: () => setPendingSheetOpen(true) },
+        { label: 'Invoices today', value: String(todayInvoiceCount), onPress: () => onNavigateModule('invoice') },
+        { label: 'Expenses', value: formatInr(serverExpenses), onPress: () => onNavigateModule('finance', 'expenses') },
+        { label: 'Petty cash', value: formatInr(pettyBalance), onPress: () => onNavigateModule('finance', 'petty') },
+        { label: 'Cash & bank', value: formatInr(bankBalance), onPress: () => onNavigateModule('finance', 'cashbank') },
+      ],
+    },
+    {
+      title: 'Operations',
+      items: [
+        { label: 'POS sales', value: formatInr(todayPosTotal), onPress: () => onNavigateModule('pos', 'orders_history') },
+        { label: 'Open orders', value: String(openPosOrders), tone: openPosOrders > 0 ? 'gold' : undefined, onPress: () => onNavigateModule('pos', 'orders_current') },
+        { label: 'HK tasks', value: String(pendingHkTasks), tone: pendingHkTasks > 0 ? 'gold' : undefined, onPress: () => onNavigateModule('housekeeping', 'cleaning') },
+        { label: 'Laundry', value: String(pendingLaundry), onPress: () => onNavigateModule('housekeeping', 'laundry') },
+        { label: 'Low stock', value: String(lowStockCount), tone: lowStockCount > 0 ? 'danger' : undefined, onPress: () => onNavigateModule('inventory', 'stock') },
+        { label: 'Lost & found', value: String(openLostFound), onPress: () => onNavigateModule('housekeeping', 'lostfound') },
+      ],
+    },
+    {
+      title: 'Channels & team',
+      items: [
+        { label: 'OTA bookings', value: String(otaBookingsToday), onPress: () => onNavigateModule('otaManager', 'feed') },
+        { label: 'OTA channels', value: `${activeOtaCount}/${(state.otaChannels || []).length}`, onPress: () => onNavigateModule('otaManager', 'channels') },
+        { label: 'Staff active', value: String(activeStaffCount), onPress: () => onNavigateModule('staff', 'staff') },
+        { label: 'Notifications', value: String(unreadNotifications), tone: unreadNotifications > 0 ? 'gold' : undefined, onPress: () => onNavigateModule('notifications') },
+        { label: 'Membership', value: subscriptionDaysLeft === null ? '—' : subscriptionDaysLeft < 0 ? 'Expired' : `${subscriptionDaysLeft}d`, tone: subscriptionDaysLeft !== null && subscriptionDaysLeft <= 15 ? 'danger' : undefined, onPress: () => onNavigateModule('membership') },
+        { label: 'Reports', value: 'Open', onPress: () => onNavigateModule('reports') },
+      ],
+    },
+  ];
+
   const availableCleanRooms = useMemo(
     () => state.rooms.filter((r) => r.status === 'Available' || r.status === 'Clean'),
     [state.rooms]
@@ -489,7 +578,6 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
       ? 'COLLECTION · THIS MONTH'
       : `COLLECTION · ${fmtShortDate(fromDate).toUpperCase()} – ${fmtShortDate(toDate).toUpperCase()}`;
 
-  const subscriptionDaysLeft = daysRemainingSafe(hotelProfile?.subscriptionEndDate);
   const showExpiryWarning = subscriptionDaysLeft !== null && subscriptionDaysLeft <= 15;
 
   const handleConfirmAssign = async () => {
@@ -650,6 +738,44 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
 
       {/* Horizontal Swipe KPI Row (2 visible + 3rd peeking + page dots) */}
       <KpiSwipeRow items={kpiItems} />
+
+      {/* Whole-panel summary: every module at a glance, tap to open */}
+      <View style={styles.pad}>
+        <View style={styles.card}>
+          <View style={styles.cardHdr}>
+            <Text style={styles.secTitle}>Hotel summary</Text>
+            <TouchableOpacity onPress={() => onNavigateModule('more')}>
+              <Text style={styles.secLink}>All modules</Text>
+            </TouchableOpacity>
+          </View>
+          {panelSummary.map((grp, gi) => (
+            <View key={grp.title} style={[{ gap: 6 }, gi > 0 && { marginTop: 10 }]}>
+              <Text style={styles.sumGroup}>{grp.title}</Text>
+              <View style={styles.sumGrid}>
+                {grp.items.map((it) => (
+                  <TouchableOpacity key={it.label} activeOpacity={0.8} onPress={it.onPress} style={styles.sumTile}>
+                    <Text
+                      style={[
+                        styles.sumVal,
+                        it.tone === 'danger' && { color: COLORS.rose },
+                        it.tone === 'gold' && { color: COLORS.goldDark },
+                        it.tone === 'success' && { color: COLORS.emerald },
+                      ]}
+                      numberOfLines={1}
+                      adjustsFontSizeToFit
+                    >
+                      {it.value}
+                    </Text>
+                    <Text style={styles.sumLbl} numberOfLines={1}>
+                      {it.label}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            </View>
+          ))}
+        </View>
+      </View>
 
       {/* Management Shortcuts (Exact 006 Admin Home layout) */}
       <View style={styles.pad}>
@@ -1493,6 +1619,37 @@ const styles = StyleSheet.create({
     fontSize: 13.5,
     fontWeight: '700',
     color: COLORS.textPrimary,
+  },
+  sumGroup: {
+    fontSize: 10.5,
+    fontWeight: '700',
+    letterSpacing: 0.5,
+    color: COLORS.textSecondary,
+    textTransform: 'uppercase',
+  },
+  sumGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  sumTile: {
+    width: '31.8%',
+    backgroundColor: COLORS.bg,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: 10,
+    paddingVertical: 8,
+    paddingHorizontal: 8,
+    gap: 2,
+  },
+  sumVal: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: COLORS.textPrimary,
+  },
+  sumLbl: {
+    fontSize: 10,
+    color: COLORS.textSecondary,
   },
   roomTileDue: {
     fontSize: 9,
