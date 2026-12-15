@@ -53,6 +53,7 @@ import { SupportChatModal } from '../components/SupportChatModal';
 import { saveTheme } from '../theme/hotelTheme';
 import { platformApi } from '../api/platformApi';
 import { MessageCircle } from 'lucide-react-native';
+import { buildStayBill } from '../utils/stayBilling';
 
 export interface PosRoomServiceTarget {
   bookingId?: string;
@@ -118,6 +119,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
   const [toDate, setToDate] = useState<string>(todayIst);
   const [calendarOpen, setCalendarOpen] = useState(false);
   const [rackFilter, setRackFilter] = useState<LiveRackFilter>('All');
+  const [rackCategory, setRackCategory] = useState<string>('All');
 
   // Room Detail Quick Sheet
   const [selectedRoomCard, setSelectedRoomCard] = useState<RoomRackCardInfo | null>(null);
@@ -324,10 +326,27 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
   );
 
   const filteredRackCards = useMemo(() => {
-    const flat = metrics.rackByCategory.flatMap((c) => c.cards);
+    const flat = metrics.rackByCategory
+      .filter((c) => rackCategory === 'All' || c.category === rackCategory)
+      .flatMap((c) => c.cards);
     if (rackFilter === 'All') return flat;
     return flat.filter((c) => c.displayState === rackFilter);
-  }, [metrics.rackByCategory, rackFilter]);
+  }, [metrics.rackByCategory, rackFilter, rackCategory]);
+
+  // One-line summary for every module, so the home screen shows the whole hotel at a glance.
+  const lowStockCount = (state.inventoryProducts || []).filter(
+    (p) => Number(p.currentStock || 0) <= Number(p.minStockLevel || 0)
+  ).length;
+  const unreadNotifications = (state.notifications || []).filter((n) => !n.read).length;
+  const activeOtaCount = (state.otaChannels || []).filter((c) =>
+    /active|connected|live/i.test(String(c.status || ''))
+  ).length;
+  const openLostFound = (state.lostAndFound || []).filter(
+    (l: any) => !/returned|claimed|closed|disposed/i.test(String(l.status || ''))
+  ).length;
+  const todayInvoiceCount = state.invoices.filter((iv: any) =>
+    String(iv.invoiceDate || iv.createdAt || iv.checkOutDate || '').slice(0, 10) === todayIst
+  ).length;
 
   const roomTilePalette = (st: RoomRackCardInfo['displayState']) => {
     switch (st) {
@@ -664,6 +683,90 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
             pillTone="neutral"
             onPress={() => onNavigateModule('pos')}
           />
+          <EditorialListRow
+            initials="RV"
+            title="Reservations"
+            subtitle={`${metrics.arrivalsTodayCount} arriving today · ${metrics.unassignedBookings.length} without room`}
+            pillText={metrics.unassignedBookings.length > 0 ? 'Assign' : 'Open'}
+            pillTone={metrics.unassignedBookings.length > 0 ? 'warning' : 'neutral'}
+            onPress={() => onNavigateModule('frontDesk', 'reservations')}
+          />
+          <EditorialListRow
+            initials="RM"
+            title="Rooms"
+            subtitle={`${metrics.rackCounts.Available} vacant · ${metrics.rackCounts.Occupied} occupied · ${metrics.rackCounts.Blocked} out of order`}
+            pillText={`${state.rooms.length} rooms`}
+            pillTone="neutral"
+            onPress={() => onNavigateModule('rooms')}
+          />
+          <EditorialListRow
+            initials="IN"
+            title="Billing & invoices"
+            subtitle={`${todayInvoiceCount} invoices today · ${formatInr(serverPendingDue)} pending`}
+            pillText={serverPendingDue > 0 ? 'Due' : 'Clear'}
+            pillTone={serverPendingDue > 0 ? 'danger' : 'success'}
+            onPress={() => onNavigateModule('invoice')}
+          />
+          <EditorialListRow
+            initials="FN"
+            title="Finance"
+            subtitle={`${formatInr(serverExpenses)} expenses · petty cash & vouchers`}
+            pillText="Open"
+            pillTone="neutral"
+            onPress={() => onNavigateModule('finance')}
+          />
+          <EditorialListRow
+            initials="IV"
+            title="Inventory"
+            subtitle={
+              lowStockCount > 0
+                ? `${lowStockCount} ${lowStockCount === 1 ? 'item' : 'items'} low on stock`
+                : `${(state.inventoryProducts || []).length} items in stock`
+            }
+            pillText={lowStockCount > 0 ? 'Low' : 'OK'}
+            pillTone={lowStockCount > 0 ? 'warning' : 'success'}
+            onPress={() => onNavigateModule('inventory')}
+          />
+          <EditorialListRow
+            initials="OT"
+            title="OTA & channels"
+            subtitle={`${activeOtaCount} of ${(state.otaChannels || []).length} channels active`}
+            pillText="Open"
+            pillTone="neutral"
+            onPress={() => onNavigateModule('otaManager')}
+          />
+          <EditorialListRow
+            initials="TM"
+            title="Team"
+            subtitle={`${activeStaffCount} active staff`}
+            pillText="Open"
+            pillTone="neutral"
+            onPress={() => onNavigateModule('staff')}
+          />
+          <EditorialListRow
+            initials="LF"
+            title="Lost & found"
+            subtitle={`${openLostFound} open ${openLostFound === 1 ? 'item' : 'items'}`}
+            pillText="Open"
+            pillTone="neutral"
+            onPress={() => onNavigateModule('housekeeping')}
+          />
+          <EditorialListRow
+            initials="NT"
+            title="Notifications"
+            subtitle={unreadNotifications > 0 ? `${unreadNotifications} unread` : 'All caught up'}
+            pillText={unreadNotifications > 0 ? 'New' : 'Read'}
+            pillTone={unreadNotifications > 0 ? 'warning' : 'success'}
+            onPress={() => onNavigateModule('notifications')}
+          />
+          <EditorialListRow
+            initials="RP"
+            title="Reports"
+            subtitle="Sales, occupancy, GST and night audit"
+            pillText="Open"
+            pillTone="neutral"
+            onPress={() => onNavigateModule('reports')}
+          />
         </View>
       </View>
 
@@ -733,13 +836,42 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                     style={[styles.miniFilterChip, act && styles.miniFilterChipActive]}
                   >
                     <Text style={[styles.miniFilterText, act && styles.miniFilterTextActive]}>
-                      {f === 'Booked' ? 'Reserved' : f}
+                      {f === 'Booked' ? 'Reserved' : f === 'Available' ? 'Vacant' : f} ({metrics.rackCounts[f] ?? 0})
                     </Text>
                   </TouchableOpacity>
                 );
               }
             )}
           </ScrollView>
+
+          {metrics.rackByCategory.length > 1 ? (
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={{ gap: 6, marginBottom: 10 }}
+            >
+              {['All', ...metrics.rackByCategory.map((c) => c.category)].map((cat) => {
+                const act = rackCategory === cat;
+                return (
+                  <TouchableOpacity
+                    key={cat}
+                    onPress={() => setRackCategory(cat)}
+                    style={[styles.miniFilterChip, act && styles.miniFilterChipActive]}
+                  >
+                    <Text style={[styles.miniFilterText, act && styles.miniFilterTextActive]}>
+                      {cat === 'All' ? 'All categories' : cat}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+          ) : null}
+
+          {filteredRackCards.length === 0 ? (
+            <Text style={{ fontSize: 12, color: COLORS.textSecondary, paddingVertical: 8 }}>
+              No rooms match this filter.
+            </Text>
+          ) : null}
 
           <View style={styles.roomGrid}>
             {filteredRackCards.map((card) => {
@@ -866,6 +998,68 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                 })}
               </View>
 
+              {selectedRoomCard.displayState === 'Occupied' && selectedRoomCard.activeStay ? (() => {
+                const stay: any = selectedRoomCard.activeStay;
+                const ci: any = selectedRoomCard.activeCheckin || {};
+                const due = Number(selectedRoomCard.dueAmount || 0);
+                let billTotal = Number(stay.totalAmount || ci.totalAmount || 0);
+                let billPaid = Math.max(0, billTotal - due);
+                try {
+                  const sb = buildStayBill({
+                    booking: stay,
+                    checkin: selectedRoomCard.activeCheckin,
+                    posOrders: state.posOrders,
+                    waterBottles: state.waterBottles,
+                    laundryOrders: state.laundryOrders,
+                    hotelSettings: hotelProfile,
+                  });
+                  billTotal = sb.bill.grandTotal;
+                  billPaid = sb.bill.receipts;
+                } catch {}
+                return (
+                  <View style={{ borderWidth: 1, borderColor: COLORS.border, borderRadius: 12, padding: 10, marginBottom: 12, gap: 4 }}>
+                    <Text style={{ fontSize: 13, fontWeight: '800', color: COLORS.textPrimary }}>
+                      {selectedRoomCard.guestName || 'Guest'}
+                      {stay.mobile || ci.mobile ? ` · ${stay.mobile || ci.mobile}` : ''}
+                    </Text>
+                    <Text style={{ fontSize: 11.5, color: COLORS.textSecondary }}>
+                      Stay {selectedRoomCard.stayBadge || ''} · {formatInr(selectedRoomCard.rate || 0)}/night
+                      {ci.grcNumber ? ` · ${ci.grcNumber}` : ''}
+                    </Text>
+                    <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 4 }}>
+                      <Text style={{ fontSize: 11.5, color: COLORS.textSecondary }}>Total bill (room + food + extras)</Text>
+                      <Text style={{ fontSize: 11.5, fontWeight: '700', color: COLORS.textPrimary }}>{formatInr(billTotal)}</Text>
+                    </View>
+                    <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+                      <Text style={{ fontSize: 11.5, color: COLORS.textSecondary }}>Paid</Text>
+                      <Text style={{ fontSize: 11.5, fontWeight: '700', color: COLORS.textPrimary }}>{formatInr(billPaid)}</Text>
+                    </View>
+                    <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+                      <Text style={{ fontSize: 12, fontWeight: '800', color: due > 0 ? COLORS.rose : COLORS.textPrimary }}>Balance due</Text>
+                      <Text style={{ fontSize: 12, fontWeight: '900', color: due > 0 ? COLORS.rose : COLORS.textPrimary }}>{formatInr(due)}</Text>
+                    </View>
+                    {due > 0 ? (
+                      <TouchableOpacity
+                        onPress={() => {
+                          const card = selectedRoomCard;
+                          setSelectedRoomCard(null);
+                          setSettleTarget({
+                            bookingId: stay.id,
+                            guestName: card.guestName || '',
+                            guestMobile: stay.mobile || ci.mobile,
+                            roomNumber: card.room.number,
+                            balanceDue: due,
+                          });
+                        }}
+                        style={[styles.sheetGoldBtn, { width: undefined, marginTop: 6 }]}
+                      >
+                        <Text style={styles.sheetGoldText}>Settle now · {formatInr(due)}</Text>
+                      </TouchableOpacity>
+                    ) : null}
+                  </View>
+                );
+              })() : null}
+
               <View style={{ flexDirection: 'row', gap: 10 }}>
                 {selectedRoomCard.displayState === 'Occupied' ? (
                   <>
@@ -888,7 +1082,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                       }}
                       style={styles.sheetSecBtn}
                     >
-                      <Text style={styles.sheetSecText}>Room service POS</Text>
+                      <Text style={styles.sheetSecText}>Add food bill</Text>
                     </TouchableOpacity>
                     <TouchableOpacity
                       onPress={() => {
@@ -897,7 +1091,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                       }}
                       style={[styles.sheetGoldBtn, { flex: 1, width: undefined }]}
                     >
-                      <Text style={styles.sheetGoldText}>Open guest folio</Text>
+                      <Text style={styles.sheetGoldText}>Checkout / full folio</Text>
                     </TouchableOpacity>
                   </>
                 ) : (
