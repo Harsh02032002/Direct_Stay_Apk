@@ -65,7 +65,7 @@ export interface PosRoomServiceTarget {
 interface DashboardScreenProps {
   onNavigateModule: (
     mod: AdminModuleId,
-    frontSubMode?: FrontSubMode,
+    frontSubMode?: FrontSubMode | string,
     prefill?: FrontDeskPrefill
   ) => void;
   onOpenPosRoomService?: (target: PosRoomServiceTarget) => void;
@@ -120,6 +120,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
   const [calendarOpen, setCalendarOpen] = useState(false);
   const [rackFilter, setRackFilter] = useState<LiveRackFilter>('All');
   const [rackCategory, setRackCategory] = useState<string>('All');
+  const [pendingSheetOpen, setPendingSheetOpen] = useState(false);
 
   // Room Detail Quick Sheet
   const [selectedRoomCard, setSelectedRoomCard] = useState<RoomRackCardInfo | null>(null);
@@ -269,6 +270,23 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
   );
 
   // Horizontal Swipe KPI Cards (2 visible + 3rd peeking + page dots)
+  // One-line summary for every module, so the home screen shows the whole hotel at a glance.
+  const lowStockCount = (state.inventoryProducts || []).filter(
+    (p) => Number(p.currentStock || 0) <= Number(p.minStockLevel || 0)
+  ).length;
+  const unreadNotifications = (state.notifications || []).filter((n) => !n.read).length;
+  const activeOtaCount = (state.otaChannels || []).filter((c) =>
+    /active|connected|live/i.test(String(c.status || ''))
+  ).length;
+  const openLostFound = (state.lostAndFound || []).filter(
+    (l: any) => !/returned|claimed|closed|disposed/i.test(String(l.status || ''))
+  ).length;
+  const todayInvoiceCount = state.invoices.filter((iv: any) =>
+    String(iv.invoiceDate || iv.createdAt || iv.checkOutDate || '').slice(0, 10) === todayIst
+  ).length;
+
+  const pendingDueItems = hubSummary?.billingSummary?.allDatesPendingDueItems || [];
+  // Every module's summary as a swipeable card; each card opens its module.
   const kpiItems: KpiCardItem[] = [
     {
       id: 'occ',
@@ -277,6 +295,22 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
       sub: `${metrics.roomStatus.occupied} / ${metrics.roomStatus.totalRooms} rooms`,
       tone: 'success',
       onPress: () => onNavigateModule('rooms'),
+    },
+    {
+      id: 'pending',
+      label: 'Pending settlement',
+      value: formatInr(serverPendingDue),
+      sub: `${pendingDueItems.length} ${pendingDueItems.length === 1 ? 'guest' : 'guests'} · tap to settle`,
+      tone: serverPendingDue > 0 ? 'danger' : 'success',
+      onPress: () => setPendingSheetOpen(true),
+    },
+    {
+      id: 'inhouse',
+      label: 'In-house',
+      value: String(metrics.inHouseRoomsCount).padStart(2, '0'),
+      sub: 'Rooms occupied now',
+      tone: 'gold',
+      onPress: () => onNavigateModule('frontDesk', 'inhouse'),
     },
     {
       id: 'arr',
@@ -295,12 +329,28 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
       onPress: () => onNavigateModule('frontDesk', 'inhouse'),
     },
     {
-      id: 'due',
-      label: 'Balance due',
-      value: formatInr(serverPendingDue),
-      sub: `${serverPendingCount} open ${serverPendingCount === 1 ? 'folio' : 'folios'}`,
-      tone: serverPendingDue > 0 ? 'danger' : 'success',
-      onPress: () => onNavigateModule('frontDesk', 'inhouse'),
+      id: 'resv',
+      label: 'Reservations',
+      value: String(metrics.unassignedBookings.length).padStart(2, '0'),
+      sub: 'Without a room yet',
+      tone: metrics.unassignedBookings.length > 0 ? 'gold' : 'neutral',
+      onPress: () => onNavigateModule('frontDesk', 'reservations'),
+    },
+    {
+      id: 'pos',
+      label: 'Restaurant & POS',
+      value: formatInr(todayPosTotal),
+      sub: `${todayPosOrders.length} orders today`,
+      tone: 'neutral',
+      onPress: () => onNavigateModule('pos'),
+    },
+    {
+      id: 'inv',
+      label: 'Invoices',
+      value: String(todayInvoiceCount).padStart(2, '0'),
+      sub: 'Bills made today',
+      tone: 'neutral',
+      onPress: () => onNavigateModule('invoice'),
     },
     {
       id: 'exp',
@@ -311,12 +361,52 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
       onPress: () => onNavigateModule('finance'),
     },
     {
+      id: 'hk',
+      label: 'Housekeeping',
+      value: String(dirtyRooms.length).padStart(2, '0'),
+      sub: dirtyRooms.length > 0 ? 'Rooms to clean' : 'All rooms clean',
+      tone: dirtyRooms.length > 0 ? 'gold' : 'success',
+      onPress: () => onNavigateModule('housekeeping'),
+    },
+    {
+      id: 'stock',
+      label: 'Inventory',
+      value: String(lowStockCount).padStart(2, '0'),
+      sub: lowStockCount > 0 ? 'Items low on stock' : 'Stock is fine',
+      tone: lowStockCount > 0 ? 'danger' : 'success',
+      onPress: () => onNavigateModule('inventory'),
+    },
+    {
+      id: 'ota',
+      label: 'OTA channels',
+      value: `${activeOtaCount}/${(state.otaChannels || []).length}`,
+      sub: 'Channels active',
+      tone: 'neutral',
+      onPress: () => onNavigateModule('otaManager'),
+    },
+    {
       id: 'team',
       label: 'Team active',
       value: String(activeStaffCount).padStart(2, '0'),
       sub: 'Across departments',
       tone: 'success',
       onPress: () => onNavigateModule('staff'),
+    },
+    {
+      id: 'lf',
+      label: 'Lost & found',
+      value: String(openLostFound).padStart(2, '0'),
+      sub: 'Open items',
+      tone: 'neutral',
+      onPress: () => onNavigateModule('housekeeping', 'lostfound'),
+    },
+    {
+      id: 'notif',
+      label: 'Notifications',
+      value: String(unreadNotifications).padStart(2, '0'),
+      sub: unreadNotifications > 0 ? 'Unread' : 'All caught up',
+      tone: unreadNotifications > 0 ? 'gold' : 'success',
+      onPress: () => onNavigateModule('notifications'),
     },
   ];
 
@@ -332,21 +422,6 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
     if (rackFilter === 'All') return flat;
     return flat.filter((c) => c.displayState === rackFilter);
   }, [metrics.rackByCategory, rackFilter, rackCategory]);
-
-  // One-line summary for every module, so the home screen shows the whole hotel at a glance.
-  const lowStockCount = (state.inventoryProducts || []).filter(
-    (p) => Number(p.currentStock || 0) <= Number(p.minStockLevel || 0)
-  ).length;
-  const unreadNotifications = (state.notifications || []).filter((n) => !n.read).length;
-  const activeOtaCount = (state.otaChannels || []).filter((c) =>
-    /active|connected|live/i.test(String(c.status || ''))
-  ).length;
-  const openLostFound = (state.lostAndFound || []).filter(
-    (l: any) => !/returned|claimed|closed|disposed/i.test(String(l.status || ''))
-  ).length;
-  const todayInvoiceCount = state.invoices.filter((iv: any) =>
-    String(iv.invoiceDate || iv.createdAt || iv.checkOutDate || '').slice(0, 10) === todayIst
-  ).length;
 
   const roomTilePalette = (st: RoomRackCardInfo['displayState']) => {
     switch (st) {
@@ -449,7 +524,6 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
     Alert.alert('Room Moved', `Guest transferred to Room ${moveRoomNo}. Old room marked Dirty.`);
   };
 
-  const pendingDueItems = hubSummary?.billingSummary?.allDatesPendingDueItems || [];
 
   return (
     <ScrollView
@@ -641,176 +715,6 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
         </View>
       </View>
 
-      {/* Property Activity (Exact 006 Admin Home layout) */}
-      <View style={styles.pad}>
-        <View style={styles.card}>
-          <View style={styles.cardHdr}>
-            <Text style={styles.secTitle}>Property activity</Text>
-            <TouchableOpacity onPress={() => onNavigateModule('more')}>
-              <Text style={styles.secLink}>All modules</Text>
-            </TouchableOpacity>
-          </View>
-
-          <EditorialListRow
-            initials="FO"
-            title="Front office"
-            subtitle={`${metrics.arrivalsTodayCount} arrivals · ${metrics.departuresTodayCount} departures · ${metrics.inHouseRoomsCount} in-house`}
-            pillText="Active"
-            pillTone="success"
-            isFirst
-            onPress={() => onNavigateModule('frontDesk', 'inhouse')}
-          />
-          <EditorialListRow
-            initials="HK"
-            title="Housekeeping"
-            subtitle={
-              dirtyRooms.length > 0
-                ? `${dirtyRooms.length} ${dirtyRooms.length === 1 ? 'room needs' : 'rooms need'} cleaning (${dirtyRooms
-                    .slice(0, 3)
-                    .map((r) => r.number)
-                    .join(', ')})`
-                : 'All rooms clean & inspected'
-            }
-            pillText={dirtyRooms.length > 0 ? 'Action' : 'Ready'}
-            pillTone={dirtyRooms.length > 0 ? 'warning' : 'success'}
-            onPress={() => onNavigateModule('housekeeping')}
-          />
-          <EditorialListRow
-            initials="RS"
-            title="Restaurant & POS"
-            subtitle={`${todayPosOrders.length} orders · ${formatInr(todayPosTotal)}`}
-            pillText="Open"
-            pillTone="neutral"
-            onPress={() => onNavigateModule('pos')}
-          />
-          <EditorialListRow
-            initials="RV"
-            title="Reservations"
-            subtitle={`${metrics.arrivalsTodayCount} arriving today · ${metrics.unassignedBookings.length} without room`}
-            pillText={metrics.unassignedBookings.length > 0 ? 'Assign' : 'Open'}
-            pillTone={metrics.unassignedBookings.length > 0 ? 'warning' : 'neutral'}
-            onPress={() => onNavigateModule('frontDesk', 'reservations')}
-          />
-          <EditorialListRow
-            initials="RM"
-            title="Rooms"
-            subtitle={`${metrics.rackCounts.Available} vacant · ${metrics.rackCounts.Occupied} occupied · ${metrics.rackCounts.Blocked} out of order`}
-            pillText={`${state.rooms.length} rooms`}
-            pillTone="neutral"
-            onPress={() => onNavigateModule('rooms')}
-          />
-          <EditorialListRow
-            initials="IN"
-            title="Billing & invoices"
-            subtitle={`${todayInvoiceCount} invoices today · ${formatInr(serverPendingDue)} pending`}
-            pillText={serverPendingDue > 0 ? 'Due' : 'Clear'}
-            pillTone={serverPendingDue > 0 ? 'danger' : 'success'}
-            onPress={() => onNavigateModule('invoice')}
-          />
-          <EditorialListRow
-            initials="FN"
-            title="Finance"
-            subtitle={`${formatInr(serverExpenses)} expenses · petty cash & vouchers`}
-            pillText="Open"
-            pillTone="neutral"
-            onPress={() => onNavigateModule('finance')}
-          />
-          <EditorialListRow
-            initials="IV"
-            title="Inventory"
-            subtitle={
-              lowStockCount > 0
-                ? `${lowStockCount} ${lowStockCount === 1 ? 'item' : 'items'} low on stock`
-                : `${(state.inventoryProducts || []).length} items in stock`
-            }
-            pillText={lowStockCount > 0 ? 'Low' : 'OK'}
-            pillTone={lowStockCount > 0 ? 'warning' : 'success'}
-            onPress={() => onNavigateModule('inventory')}
-          />
-          <EditorialListRow
-            initials="OT"
-            title="OTA & channels"
-            subtitle={`${activeOtaCount} of ${(state.otaChannels || []).length} channels active`}
-            pillText="Open"
-            pillTone="neutral"
-            onPress={() => onNavigateModule('otaManager')}
-          />
-          <EditorialListRow
-            initials="TM"
-            title="Team"
-            subtitle={`${activeStaffCount} active staff`}
-            pillText="Open"
-            pillTone="neutral"
-            onPress={() => onNavigateModule('staff')}
-          />
-          <EditorialListRow
-            initials="LF"
-            title="Lost & found"
-            subtitle={`${openLostFound} open ${openLostFound === 1 ? 'item' : 'items'}`}
-            pillText="Open"
-            pillTone="neutral"
-            onPress={() => onNavigateModule('housekeeping')}
-          />
-          <EditorialListRow
-            initials="NT"
-            title="Notifications"
-            subtitle={unreadNotifications > 0 ? `${unreadNotifications} unread` : 'All caught up'}
-            pillText={unreadNotifications > 0 ? 'New' : 'Read'}
-            pillTone={unreadNotifications > 0 ? 'warning' : 'success'}
-            onPress={() => onNavigateModule('notifications')}
-          />
-          <EditorialListRow
-            initials="RP"
-            title="Reports"
-            subtitle="Sales, occupancy, GST and night audit"
-            pillText="Open"
-            pillTone="neutral"
-            onPress={() => onNavigateModule('reports')}
-          />
-        </View>
-      </View>
-
-      {/* Pending Settlements (Live from v2 hubSummary — tap to Settle via POST /api/payments/record) */}
-      {pendingDueItems.length > 0 ? (
-        <View style={styles.pad}>
-          <View style={styles.card}>
-            <View style={styles.cardHdr}>
-              <Text style={styles.secTitle}>Pending settlements ({pendingDueItems.length})</Text>
-              <Text style={[styles.secLink, { color: COLORS.rose }]}>
-                {formatInr(serverPendingDue)}
-              </Text>
-            </View>
-            {pendingDueItems.slice(0, 4).map((item, idx) => {
-              const matchedBkg = state.bookings.find((b) => b.id === item.id);
-              const rm = Array.isArray(item.roomNumbers) ? item.roomNumbers.join(', ') : '-';
-              return (
-                <EditorialListRow
-                  key={item.id}
-                  initials={(item.customerName || 'GS').slice(0, 2).toUpperCase()}
-                  avatarTone="danger"
-                  title={`${item.customerName || 'Guest'} · Rm ${rm}`}
-                  subtitle={`${item.bookingNo || item.id} · ${item.stayStatus || 'Open'}`}
-                  amount={formatInr(item.dueAmount || 0)}
-                  amountTone="danger"
-                  pillText="Settle"
-                  pillTone="warning"
-                  isFirst={idx === 0}
-                  onPress={() =>
-                    setSettleTarget({
-                      bookingId: item.id,
-                      guestName: item.customerName || 'Guest',
-                      guestMobile: matchedBkg?.mobile,
-                      roomNumber: rm,
-                      balanceDue: Number(item.dueAmount || 0),
-                    })
-                  }
-                />
-              );
-            })}
-          </View>
-        </View>
-      ) : null}
-
       {/* Live Room Strip (25/N Rooms with Approved Status Tokens) */}
       <View style={styles.pad}>
         <View style={styles.card}>
@@ -873,30 +777,64 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
             </Text>
           ) : null}
 
-          <View style={styles.roomGrid}>
-            {filteredRackCards.map((card) => {
+          {(() => {
+            const renderTile = (card: RoomRackCardInfo) => {
               const tone = roomTilePalette(card.displayState);
+              const due = Number(card.dueAmount || 0);
+              const sub =
+                card.displayState === 'Occupied' || card.displayState === 'Booked'
+                  ? (card.guestName || '').split(' ')[0] || card.displayState
+                  : card.displayState === 'Available'
+                  ? 'Vacant'
+                  : card.displayState === 'Blocked'
+                  ? 'Out of order'
+                  : card.displayState;
               return (
                 <TouchableOpacity
                   key={card.room.id}
                   activeOpacity={0.82}
                   onPress={() => setSelectedRoomCard(card)}
-                  style={[
-                    styles.roomTile,
-                    { backgroundColor: tone.bg, borderColor: tone.border },
-                  ]}
+                  style={[styles.roomTile, { backgroundColor: tone.bg, borderColor: tone.border }]}
                 >
                   <View style={styles.roomTileTopRow}>
                     <View style={[styles.roomTileDot, { backgroundColor: tone.dot }]} />
                     <Text style={[styles.roomTileNum, { color: tone.num }]}>{card.room.number}</Text>
                   </View>
                   <Text style={[styles.roomTileSub, { color: tone.sub }]} numberOfLines={1}>
-                    {card.guestName ? card.guestName.split(' ')[0] : card.room.category?.slice(0, 6) || card.displayState}
+                    {sub}
                   </Text>
+                  {card.displayState === 'Occupied' && due > 0 ? (
+                    <Text style={styles.roomTileDue} numberOfLines={1}>
+                      Due {formatInr(due)}
+                    </Text>
+                  ) : card.stayBadge && card.displayState === 'Booked' ? (
+                    <Text style={[styles.roomTileSub, { color: tone.sub, marginTop: 1 }]} numberOfLines={1}>
+                      {card.stayBadge}
+                    </Text>
+                  ) : null}
                 </TouchableOpacity>
               );
-            })}
-          </View>
+            };
+            // Group by category so each room type reads as its own block
+            const groups = metrics.rackByCategory
+              .filter((g) => rackCategory === 'All' || g.category === rackCategory)
+              .map((g) => ({ ...g, cards: g.cards.filter((c) => rackFilter === 'All' || c.displayState === rackFilter) }))
+              .filter((g) => g.cards.length > 0);
+            return groups.map((g) => (
+              <View key={g.category} style={{ marginBottom: 10 }}>
+                <View style={styles.rackCatHdr}>
+                  <Text style={styles.rackCatTitle} numberOfLines={1}>
+                    {g.category}
+                  </Text>
+                  <Text style={styles.rackCatMeta}>
+                    {g.cards.filter((c) => c.displayState === 'Available').length} vacant · {g.cards.length} rooms
+                    {g.baseTariff ? ` · ${formatInr(g.baseTariff)}` : ''}
+                  </Text>
+                </View>
+                <View style={styles.roomGrid}>{g.cards.map(renderTile)}</View>
+              </View>
+            ));
+          })()}
 
           {/* Compact Utility Row: Assign / Move Room */}
           {(metrics.unassignedBookings.length > 0 || metrics.inHouseStays.length > 0) ? (
@@ -1114,6 +1052,66 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
               </View>
             </View>
           ) : null}
+        </View>
+      </Modal>
+
+      {/* Pending settlements list (opened from the KPI card) */}
+      <Modal
+        visible={pendingSheetOpen}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setPendingSheetOpen(false)}
+      >
+        <View style={styles.sheetBackdrop}>
+          <TouchableOpacity style={{ flex: 1 }} onPress={() => setPendingSheetOpen(false)} />
+          <View style={[styles.sheet, { maxHeight: '80%' }]}>
+            <View style={styles.sheetHandle} />
+            <View style={styles.sheetHdr}>
+              <View>
+                <Text style={styles.sheetTitle}>Pending settlements ({pendingDueItems.length})</Text>
+                <Text style={styles.sheetSub}>{formatInr(serverPendingDue)} to collect · tap a guest to settle</Text>
+              </View>
+              <TouchableOpacity onPress={() => setPendingSheetOpen(false)} style={styles.sheetClose}>
+                <X size={16} color={COLORS.textPrimary} />
+              </TouchableOpacity>
+            </View>
+            <ScrollView showsVerticalScrollIndicator={false}>
+              {pendingDueItems.length === 0 ? (
+                <Text style={{ fontSize: 12.5, color: COLORS.textSecondary, paddingVertical: 14, textAlign: 'center' }}>
+                  No pending settlements. All folios are clear.
+                </Text>
+              ) : (
+                pendingDueItems.map((item: any, idx: number) => {
+                  const matchedBkg = state.bookings.find((b) => b.id === item.id);
+                  const rm = Array.isArray(item.roomNumbers) ? item.roomNumbers.join(', ') : '-';
+                  return (
+                    <EditorialListRow
+                      key={item.id}
+                      initials={(item.customerName || 'GS').slice(0, 2).toUpperCase()}
+                      avatarTone="danger"
+                      title={`${item.customerName || 'Guest'} · Rm ${rm}`}
+                      subtitle={`${item.bookingNo || item.id} · ${item.stayStatus || 'Open'}`}
+                      amount={formatInr(item.dueAmount || 0)}
+                      amountTone="danger"
+                      pillText="Settle"
+                      pillTone="warning"
+                      isFirst={idx === 0}
+                      onPress={() => {
+                        setPendingSheetOpen(false);
+                        setSettleTarget({
+                          bookingId: item.id,
+                          guestName: item.customerName || 'Guest',
+                          guestMobile: matchedBkg?.mobile,
+                          roomNumber: rm,
+                          balanceDue: Number(item.dueAmount || 0),
+                        });
+                      }}
+                    />
+                  );
+                })
+              )}
+            </ScrollView>
+          </View>
         </View>
       </Modal>
 
@@ -1495,6 +1493,29 @@ const styles = StyleSheet.create({
     fontSize: 13.5,
     fontWeight: '700',
     color: COLORS.textPrimary,
+  },
+  roomTileDue: {
+    fontSize: 9,
+    fontWeight: '800',
+    color: COLORS.rose,
+    marginTop: 2,
+  },
+  rackCatHdr: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    justifyContent: 'space-between',
+    gap: 8,
+    marginBottom: 6,
+  },
+  rackCatTitle: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: COLORS.textPrimary,
+    flexShrink: 1,
+  },
+  rackCatMeta: {
+    fontSize: 10.5,
+    color: COLORS.textSecondary,
   },
   roomTileSub: {
     fontSize: 9.5,
