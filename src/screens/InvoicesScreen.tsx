@@ -18,6 +18,7 @@ import {
   X,
   CheckSquare,
   Square,
+  UtensilsCrossed,
 } from 'lucide-react-native';
 import { usePms } from '../context/PmsContext';
 import { sendGuestInvoiceEmailApi, isValidEmail } from '../api/directStayApi';
@@ -44,6 +45,7 @@ import { CollectStayResult, stayNights } from '../utils/folioCollector';
 import { buildStayBill, toInvoicePrintData } from '../utils/stayBilling';
 import { InvoicePrintData, renderInvoiceHtml } from '../utils/printTemplates';
 import { mobilePrint } from '../utils/mobilePrint';
+import { renderStayFoodBillHtml } from '../utils/posPrintTemplates';
 import { withStandaloneCheckins } from '../utils/dashboardMetrics';
 
 function isInvoiceLockedNoGst(inv: Invoice): boolean {
@@ -379,6 +381,40 @@ export const InvoicesScreen: React.FC = () => {
     await mobilePrint.printHtml(html, `Invoice ${printData.invoiceNumber}`);
   };
 
+  // Separate Food Bill (like /admin): all food orders of this stay on one bill.
+  const stayFoodBillHtml = (inv: Invoice): string | null => {
+    const chk = state.checkins.find(
+      (c) => c.id === inv.checkInId || c.id === inv.bookingId || c.bookingId === inv.bookingId
+    );
+    const bkg = state.bookings.find((b) => b.id === inv.bookingId);
+    return renderStayFoodBillHtml({
+      posOrders: state.posOrders,
+      stayIds: [inv.bookingId, inv.checkInId, chk?.id, chk?.bookingId, bkg?.id],
+      roomNumber: inv.roomNumber || bkg?.roomNumber || chk?.roomNumber,
+      checkInDate: inv.checkInDate || chk?.checkInDate || bkg?.checkInDate,
+      checkOutDate: inv.checkOutDate || chk?.checkOutDate || bkg?.checkOutDate,
+      guestName: inv.guestName || chk?.guestName || bkg?.guestName,
+      billNumber: inv.invoiceNumber,
+      hotel: hotelProfile,
+    });
+  };
+  const hasFoodBill = (inv: Invoice) =>
+    !isCreditNoteInv(inv) && (Number(inv.foodCharges) > 0 || Boolean(stayFoodBillHtml(inv)));
+  const handleFoodBill = async (inv: Invoice) => {
+    const html = stayFoodBillHtml(inv);
+    if (!html) {
+      Alert.alert('No food bill', 'No restaurant / room-service orders were found for this stay.');
+      return;
+    }
+    await mobilePrint.viewPdfFromHtml(html, `Food Bill ${inv.invoiceNumber || ''}`);
+  };
+
+  const handleViewInvoicePdf = async (inv: Invoice) => {
+    const printData = buildInvoiceViewAndPrintData(inv, state, hotelProfile);
+    const html = renderInvoiceHtml(printData);
+    await mobilePrint.viewPdfFromHtml(html, `Invoice ${printData.invoiceNumber}`);
+  };
+
   const handleShareInvoicePdf = async (inv: Invoice) => {
     const printData = buildInvoiceViewAndPrintData(inv, state, hotelProfile);
     const html = renderInvoiceHtml(printData);
@@ -616,13 +652,22 @@ export const InvoicesScreen: React.FC = () => {
                       </TouchableOpacity>
                     )}
                     <TouchableOpacity
-                      onPress={() => handlePrintInvoicePdf(inv)}
+                      onPress={() => handleViewInvoicePdf(inv)}
                       style={styles.pdfQuickBtn}
                     >
                       <Printer size={12} color={COLORS.espresso} />
                       <Text style={styles.pdfQuickBtnText}>PDF</Text>
                     </TouchableOpacity>
 
+                    {hasFoodBill(inv) ? (
+                      <TouchableOpacity
+                        onPress={() => handleFoodBill(inv)}
+                        style={[styles.pdfQuickBtn, { backgroundColor: COLORS.amberSoft, borderColor: COLORS.amberBorder }]}
+                      >
+                        <UtensilsCrossed size={12} color={COLORS.amber} />
+                        <Text style={[styles.pdfQuickBtnText, { color: COLORS.amber }]}>Food</Text>
+                      </TouchableOpacity>
+                    ) : null}
                     <TouchableOpacity
                       onPress={() => openGeneratorForBooking(inv.bookingId, noGst)}
                       style={styles.sepActionBtn}
@@ -951,6 +996,26 @@ export const InvoicesScreen: React.FC = () => {
                       </View>
                     </ScrollView>
 
+                    <TouchableOpacity
+                      onPress={() => handleViewInvoicePdf(viewingInvoice)}
+                      style={[styles.separateModalBtn, { marginBottom: 8, backgroundColor: '#FAF3E0', borderColor: COLORS.goldBorder }]}
+                    >
+                      <FilePlus2 size={14} color={COLORS.espresso} />
+                      <Text style={[styles.separateModalBtnText, { color: COLORS.espresso }]} numberOfLines={1}>
+                        View PDF (no printer needed)
+                      </Text>
+                    </TouchableOpacity>
+                    {hasFoodBill(viewingInvoice) ? (
+                      <TouchableOpacity
+                        onPress={() => handleFoodBill(viewingInvoice)}
+                        style={[styles.separateModalBtn, { marginBottom: 8, backgroundColor: COLORS.amberSoft, borderColor: COLORS.amberBorder }]}
+                      >
+                        <UtensilsCrossed size={14} color={COLORS.amber} />
+                        <Text style={[styles.separateModalBtnText, { color: COLORS.amber }]} numberOfLines={1}>
+                          Separate Food Bill
+                        </Text>
+                      </TouchableOpacity>
+                    ) : null}
                     <View style={styles.previewActions}>
                       <TouchableOpacity
                         onPress={() => handlePrintInvoicePdf(viewingInvoice)}

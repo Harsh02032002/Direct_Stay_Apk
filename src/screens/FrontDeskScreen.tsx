@@ -68,6 +68,7 @@ import {
 } from '../utils/stayBilling';
 import { renderGrcHtml, renderInvoiceHtml } from '../utils/printTemplates';
 import { mobilePrint } from '../utils/mobilePrint';
+import { renderStayFoodBillHtml } from '../utils/posPrintTemplates';
 import { SettlePaymentSheet } from '../components/SettlePaymentSheet';
 import {
   SingleDateCalendarModal,
@@ -79,6 +80,8 @@ import {
   SplitPayRow,
 } from '../components/CheckoutClearanceModal';
 import { toast } from '../utils/toast';
+import { findGuestIdFromProfileApi, resolveMediaUri, saveGuestIdToProfileApi } from '../api/directStayApi';
+import { EditCheckoutSheet, EditCheckoutTarget } from '../components/EditCheckoutSheet';
 import { excludeSettledFoodOrders } from '../utils/settledFood';
 import { PaymentModeDetailsCard, getPaymentChoices } from '../components/PaymentModeDetailsCard';
 
@@ -107,6 +110,8 @@ export interface FrontDeskPrefill {
   guestName?: string;
   mobile?: string;
   email?: string;
+  /** Opens the checkout window for this stay straight away (from the Dashboard room sheet). */
+  checkoutBookingId?: string;
   nonce?: number;
 }
 
@@ -122,12 +127,13 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
   prefillBooking,
 }) => {
   const {
+    session,
     state,
     hotelProfile,
     createAdvanceBooking,
     performCheckIn,
     performCheckout,
-    reviseCheckout,
+    reviseCheckoutFull,
     undoCheckout,
     addWaterBottleLog,
     addExtraServiceCatalogItem,
@@ -189,6 +195,8 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
   const [idBackPhoto, setIdBackPhoto] = useState('');
   // Step-by-step check-in / booking form (1 Guest & ID, 2 Stay & Room, 3 Add-ons, 4 Payment)
   const [formStep, setFormStep] = useState(1);
+  // Set while an advance reservation is being edited (save updates it, no check-in).
+  const [editingReservationId, setEditingReservationId] = useState('');
   const [bookingTypeOpen, setBookingTypeOpen] = useState(false);
   const [prefillOpen, setPrefillOpen] = useState(false);
   const [address, setAddress] = useState('');
@@ -258,18 +266,7 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
     invoiceNumber?: string;
   } | null>(null);
   const [undoBusy, setUndoBusy] = useState(false);
-  const [editCoTarget, setEditCoTarget] = useState<{
-    stayId: string;
-    guestName: string;
-    roomNumber: string;
-    discount: string;
-    extraAmt: string;
-    extraDesc: string;
-    payMode: string;
-    payAmt: string;
-    reason: string;
-  } | null>(null);
-  const [editCoBusy, setEditCoBusy] = useState(false);
+  const [editCoTarget, setEditCoTarget] = useState<EditCheckoutTarget | null>(null);
 
   const isSameDayStay = Boolean(checkInDate && checkOutDate && checkInDate === checkOutDate);
   const isFutureAdvanceArrival = Boolean(checkInDate && checkInDate > todayStr);
@@ -629,6 +626,43 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
     );
   };
 
+  // Keep the guest profile (same as /admin Guest Profiles) in sync with the ID
+  // details captured here; runs in the background and never blocks the stay.
+  const saveIdToGuestProfile = () => {
+    if (!session) return;
+    void saveGuestIdToProfileApi(session, {
+      name: guestName,
+      mobile,
+      email,
+      address,
+      companyName,
+      gstNumber,
+      idType,
+      idNumber: aadhaar,
+      idProofFileData: idFrontPhoto || undefined,
+      idProofBackFileData: idBackPhoto || undefined,
+    });
+  };
+
+  // Load saved ID photos for a returning guest from their profile.
+  const idLookupRef = React.useRef('');
+  useEffect(() => {
+    const key = String(mobile || '').replace(/\D/g, '').slice(-10);
+    if (!session || key.length !== 10 || idFrontPhoto || idBackPhoto || idLookupRef.current === key) return;
+    idLookupRef.current = key;
+    let alive = true;
+    findGuestIdFromProfileApi(session, key).then((found) => {
+      if (!alive || !found) return;
+      if (found.front) setIdFrontPhoto((prev) => prev || found.front!);
+      if (found.back) setIdBackPhoto((prev) => prev || found.back!);
+      if (found.idNumber) setAadhaar((prev) => prev || found.idNumber!);
+    });
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mobile, session]);
+
   const loadAdvanceBookingIntoCheckIn = (b: Booking) => {
     setLinkedBookingId(b.id);
     setGuestName(b.guestName || b.customerName || '');
@@ -636,8 +670,14 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
     setEmail(b.email || '');
     setIdType(b.idType || 'Aadhaar Card');
     setAadhaar(b.aadhaarNumber || b.idNumber || '');
-    setIdFrontPhoto(String((b as any).idProofFileData || '').startsWith('data:') ? (b as any).idProofFileData : '');
-    setIdBackPhoto(String((b as any).idProofBackFileData || '').startsWith('data:') ? (b as any).idProofBackFileData : '');
+    {
+      const chkForB = state.checkins.find((c) => c.bookingId === b.id || c.id === b.id) as any;
+      const front = (b as any).idProofFileData || chkForB?.idProofFileData || '';
+      const back = (b as any).idProofBackFileData || chkForB?.idProofBackFileData || '';
+      setIdFrontPhoto(String(front));
+      setIdBackPhoto(String(back));
+      idLookupRef.current = '';
+    }
     setAddress(b.address || '');
     setCompanyName(b.companyName || '');
     setGstNumber(b.gstNumber || '');
@@ -741,6 +781,7 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
 
   const resetForm = () => {
     setFormStep(1);
+    setEditingReservationId('');
     setPrefillOpen(false);
     setLinkedBookingId('');
     setGuestName('');
@@ -823,6 +864,7 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
 
     setSubmitting(true);
     const res = await createAdvanceBooking({
+      editBookingId: editingReservationId || undefined,
       guestName,
       mobile,
       email,
@@ -867,7 +909,14 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
       toast.error(res.error || 'Could not save advance booking on server.', 'Booking Sync Failed');
       return;
     }
+    saveIdToGuestProfile();
     const createdId = res.bookingId || 'Confirmed';
+    if (editingReservationId) {
+      toast.success(`Reservation #${createdId} updated for ${savedGuest}.`, 'Reservation Updated');
+      resetForm();
+      setSubMode('reservations');
+      return;
+    }
     toast.success(
       `${bookingTypeLabel} Advance Booking #${createdId} saved for ${savedGuest} (Rm ${targetRooms.join(', ')}) · Total ₹${formatMoney(savedTotal)}`,
       'Advance Booking Confirmed'
@@ -989,6 +1038,7 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
           }
         : undefined,
     });
+    if (res.ok) saveIdToGuestProfile();
     if (res.ok && checkInWaterApplied) {
       const freeQty = Math.max(0, Number(checkInWaterFree) || 0);
       const paidQty = Math.max(0, Number(checkInWaterPaid) || 0);
@@ -1060,6 +1110,16 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
     setCoCollectedNow(String(preview.bill.balance));
     setCoPayMethod(b.paymentMethod || 'UPI');
   };
+
+  // Dashboard → "Checkout" opens this stay's checkout window directly
+  useEffect(() => {
+    const id = prefillBooking?.checkoutBookingId;
+    if (!id) return;
+    setSubMode('inhouse');
+    const b = state.bookings.find((x) => x.id === id);
+    if (b) openCheckoutModal(b);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [prefillBooking?.checkoutBookingId, prefillBooking?.nonce, initialNavTick]);
 
   const pendingAdvanceList = state.bookings.filter(
     (b) =>
@@ -1192,7 +1252,7 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
           },
           {
             id: 'selfservice',
-            label: 'Self-Service',
+            label: 'Self Booking',
             Icon: QrCode,
           },
           {
@@ -1306,13 +1366,15 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
 
             <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8, gap: 8 }}>
               <Text style={[styles.cardTitle, { marginBottom: 0, flex: 1 }]}>
-                {linkedBookingId
+                {editingReservationId
+                  ? `Edit Reservation (${editingReservationId})`
+                  : linkedBookingId
                   ? `Check-In Reservation (${linkedBookingId})`
                   : isAdvanceSaveMode
                   ? 'Advance Booking (Future Arrival)'
                   : 'Walk-In / Guest Check-In'}
               </Text>
-              {linkedBookingId ? (
+              {linkedBookingId || editingReservationId ? (
                 <TouchableOpacity
                   onPress={resetForm}
                   style={{ paddingHorizontal: 9, paddingVertical: 4, borderRadius: 8, backgroundColor: COLORS.roseSoft }}
@@ -1380,6 +1442,44 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
                 ) : null}
               </View>
             )}
+
+            {/* Editing a saved booking: details are already filled, so allow saving from the top */}
+            {(linkedBookingId || editingReservationId) && formStep < 4 ? (
+              <TouchableOpacity
+                disabled={submitting}
+                activeOpacity={0.85}
+                onPress={() => {
+                  if (!guestName.trim()) {
+                    toast.error('Please enter the guest full name.', 'Missing Guest Name');
+                    return;
+                  }
+                  if (mobile.replace(/\D/g, '').length < 10) {
+                    toast.error('Please enter a valid 10-digit mobile number.', 'Invalid Mobile');
+                    return;
+                  }
+                  if (checkOutDate < checkInDate) {
+                    toast.error('Check-out date cannot be before Check-in date.', 'Invalid Dates');
+                    return;
+                  }
+                  if (!(bulkMode ? selectedBulkRooms.length > 0 : String(roomNumber || '').trim())) {
+                    toast.error('Please select a room.', 'Room Required');
+                    return;
+                  }
+                  void (isAdvanceSaveMode || editingReservationId ? handleSaveAdvanceBooking() : handleConfirmCheckIn());
+                }}
+                style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: 11, borderRadius: 12, marginBottom: 10, backgroundColor: COLORS.espresso }}
+              >
+                <Text style={{ fontSize: 13, fontWeight: '900', color: '#FFFFFF' }}>
+                  {submitting
+                    ? 'Saving…'
+                    : editingReservationId
+                    ? `Save changes · ${editingReservationId}`
+                    : isAdvanceSaveMode
+                    ? 'Update & save booking now'
+                    : 'Update & check-in now'}
+                </Text>
+              </TouchableOpacity>
+            ) : null}
 
             {/* Step indicator: one section of the form at a time */}
             <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 12, gap: 4 }}>
@@ -1659,7 +1759,7 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
                   <View key={slot.side} style={{ flex: 1 }}>
                     {slot.uri ? (
                       <View style={{ borderRadius: 12, overflow: 'hidden', borderWidth: 1, borderColor: COLORS.goldBorder }}>
-                        <Image source={{ uri: slot.uri }} style={{ width: '100%', height: 96 }} resizeMode="cover" />
+                        <Image source={{ uri: resolveMediaUri(slot.uri) }} style={{ width: '100%', height: 96 }} resizeMode="cover" />
                         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 8, paddingVertical: 5, backgroundColor: COLORS.cream }}>
                           <Text style={{ fontSize: 10.5, fontWeight: '800', color: COLORS.espresso }}>{slot.side} ✓</Text>
                           <TouchableOpacity onPress={() => slot.set('')} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
@@ -2805,12 +2905,14 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
 
             <TouchableOpacity
               disabled={submitting}
-              onPress={isAdvanceSaveMode ? handleSaveAdvanceBooking : handleConfirmCheckIn}
+              onPress={isAdvanceSaveMode || editingReservationId ? handleSaveAdvanceBooking : handleConfirmCheckIn}
               style={styles.primaryActionBtn}
             >
               <Text style={styles.primaryActionText}>
                 {submitting
                   ? 'Syncing to Live Server...'
+                  : editingReservationId
+                  ? 'Save Reservation Changes'
                   : isAdvanceSaveMode
                   ? `Confirm Advance Booking (${activeRoomsForCalc.length} Room${
                       activeRoomsForCalc.length > 1 ? 's' : ''
@@ -2961,6 +3063,19 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
                         </TouchableOpacity>
                         <TouchableOpacity
                           onPress={() => {
+                            loadAdvanceBookingIntoCheckIn(b);
+                            setLinkedBookingId('');
+                            setEditingReservationId(b.id);
+                            setFormStep(1);
+                          }}
+                          style={styles.grcBtn}
+                        >
+                          <Edit3 size={12} color={COLORS.espresso} />
+                          <Text style={styles.grcBtnText}>Edit</Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                          onPress={() => {
+                            setEditingReservationId('');
                             loadAdvanceBookingIntoCheckIn(b);
                             toast.info(`Loaded ${b.guestName} into Check-In form.`, 'Reservation Loaded');
                           }}
@@ -3285,15 +3400,10 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
                           <TouchableOpacity
                             onPress={() =>
                               setEditCoTarget({
-                                stayId: b.id,
-                                guestName: b.guestName || 'Guest',
-                                roomNumber: b.roomNumber || '-',
-                                discount: String(b.discountAmount || 0),
-                                extraAmt: '0',
-                                extraDesc: 'Checkout Adjustment',
-                                payMode: b.paymentMethod || 'UPI',
-                                payAmt: String(paidBill),
-                                reason: 'Payment / discount revision',
+                                booking: b,
+                                checkin: chk,
+                                invoice: stayInv,
+                                roomFallbackRate: Number(state.rooms.find((r) => String(r.number) === String(b.roomNumber))?.rate || 0),
                               })
                             }
                             style={styles.grcBtn}
@@ -3301,6 +3411,26 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
                             <Edit3 size={12} color={COLORS.espresso} />
                             <Text style={styles.grcBtnText}>Edit Check-Out</Text>
                           </TouchableOpacity>
+                          {(() => {
+                            const foodHtml = renderStayFoodBillHtml({
+                              posOrders: state.posOrders,
+                              stayIds: [b.id, chk?.id, chk?.bookingId, stayInv?.bookingId],
+                              roomNumber: b.roomNumber,
+                              checkInDate: b.checkInDate,
+                              checkOutDate: b.checkOutDate,
+                              guestName: b.guestName,
+                              billNumber: stayInv?.invoiceNumber,
+                              hotel: hotelProfile,
+                            });
+                            return foodHtml ? (
+                              <TouchableOpacity
+                                onPress={() => mobilePrint.viewPdfFromHtml(foodHtml, `Food Bill ${stayInv?.invoiceNumber || ''}`)}
+                                style={[styles.grcBtn, { backgroundColor: COLORS.amberSoft, borderColor: COLORS.amberBorder }]}
+                              >
+                                <Text style={[styles.grcBtnText, { color: COLORS.amber }]}>Food Bill</Text>
+                              </TouchableOpacity>
+                            ) : null;
+                          })()}
                           {canUndo ? (
                             <TouchableOpacity
                               onPress={() =>
@@ -3847,7 +3977,80 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
           const selfServiceUrl = `https://directstay.online/self-checkin/${encodeURIComponent(
             hotelProfile?.id || 'hotel'
           )}`;
+          // Bookings guests made themselves (hotel website / booking engine / self check-in link)
+          const isSelfBooked = (b: Booking) =>
+            /website|booking engine|self|online direct|direct website/i.test(
+              String(b.bookingSource || (b as any).source || '')
+            );
+          const selfBookings = state.bookings
+            .filter((b) => isSelfBooked(b))
+            .sort((a, b) =>
+              String(b.bookingDate || b.checkInDate || '').localeCompare(String(a.bookingDate || a.checkInDate || ''))
+            );
           return (
+            <>
+            <View style={styles.card}>
+              <Text style={styles.cardTitle}>Self Bookings ({selfBookings.length})</Text>
+              <Text style={[styles.inhouseSub, { marginBottom: 6 }]}>
+                Bookings guests made themselves on your website / booking link.
+              </Text>
+              {selfBookings.length === 0 ? (
+                <Text style={styles.emptyText}>No self bookings yet.</Text>
+              ) : (
+                selfBookings.map((b) => {
+                  const st = String(b.status || '');
+                  const done = b.isCompleted || /checked.?out/i.test(st);
+                  const inHouse = !done && (b.isCheckedIn || /checked.?in/i.test(st));
+                  const cancelled = /cancel|no.?show/i.test(st);
+                  const pillColor = cancelled ? COLORS.rose : done ? COLORS.textSecondary : inHouse ? COLORS.emerald : /pending/i.test(st) ? COLORS.amber : COLORS.goldDark;
+                  return (
+                    <View key={`self-${b.id}`} style={styles.stayCard}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                        <Text style={styles.inhouseGuest}>
+                          {b.guestName || b.customerName || 'Guest'} · Rm {b.roomNumber || '-'}
+                        </Text>
+                        <Text style={{ fontSize: 10.5, fontWeight: '800', color: pillColor }}>
+                          {done ? 'Checked out' : inHouse ? 'In-house' : st || 'Pending'}
+                        </Text>
+                      </View>
+                      <Text style={styles.inhouseSub}>
+                        {formatDdmmyyyy(b.checkInDate)} → {formatDdmmyyyy(b.checkOutDate)}
+                        {b.mobile ? ` • ${b.mobile}` : ''} • {b.bookingSource || 'Website'}
+                      </Text>
+                      <Text style={styles.inhouseDue}>
+                        Total: ₹{formatMoney(Number(b.totalPayable || b.bookingAmount || 0))} | Paid: ₹
+                        {formatMoney(Number(b.amountPaid || b.advanceAmount || 0))}
+                      </Text>
+                      {!done && !inHouse && !cancelled ? (
+                        <View style={styles.stayCardActions}>
+                          <TouchableOpacity
+                            onPress={() => {
+                              loadAdvanceBookingIntoCheckIn(b);
+                              setLinkedBookingId('');
+                              setEditingReservationId(b.id);
+                              setFormStep(1);
+                            }}
+                            style={styles.grcBtn}
+                          >
+                            <Edit3 size={12} color={COLORS.espresso} />
+                            <Text style={styles.grcBtnText}>Edit</Text>
+                          </TouchableOpacity>
+                          <TouchableOpacity
+                            onPress={() => {
+                              setEditingReservationId('');
+                              loadAdvanceBookingIntoCheckIn(b);
+                            }}
+                            style={[styles.checkoutBtn, { backgroundColor: COLORS.emeraldSoft, borderWidth: 1, borderColor: COLORS.emeraldBorder }]}
+                          >
+                            <Text style={[styles.checkoutBtnText, { color: COLORS.emerald }]}>Check-In</Text>
+                          </TouchableOpacity>
+                        </View>
+                      ) : null}
+                    </View>
+                  );
+                })
+              )}
+            </View>
             <View style={styles.card}>
               <Text style={styles.cardTitle}>Guest Self-Service &amp; Digital Pre-Arrival</Text>
               <Text style={styles.inhouseSub}>
@@ -3882,6 +4085,7 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
                 </Text>
               </TouchableOpacity>
             </View>
+            </>
           );
         })()}
 
@@ -4245,114 +4449,20 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
         </View>
       </Modal>
 
-      {/* Edit Check-Out Revision Modal */}
-      <Modal visible={Boolean(editCoTarget)} transparent animationType="fade">
-        <View style={styles.modalBackdrop}>
-          <View style={styles.modalSheet}>
-            {editCoTarget ? (
-              <>
-                <Text style={styles.cardTitle}>
-                  Edit Check-Out — {editCoTarget.guestName} (Rm {editCoTarget.roomNumber})
-                </Text>
-                <View style={styles.twoCol}>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.inputLabel}>Discount (₹)</Text>
-                    <TextInput
-                      value={editCoTarget.discount}
-                      onChangeText={(v) => setEditCoTarget((p) => (p ? { ...p, discount: v } : p))}
-                      keyboardType="numeric"
-                      style={styles.input}
-                    />
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.inputLabel}>Add Extra Charge (₹)</Text>
-                    <TextInput
-                      value={editCoTarget.extraAmt}
-                      onChangeText={(v) => setEditCoTarget((p) => (p ? { ...p, extraAmt: v } : p))}
-                      keyboardType="numeric"
-                      style={styles.input}
-                    />
-                  </View>
-                </View>
-                <View style={styles.twoCol}>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.inputLabel}>Payment Mode</Text>
-                    <View style={{ flexDirection: 'row', gap: 4, marginBottom: 8 }}>
-                      {['Cash', 'UPI', 'Card', 'Bank'].map((pm) => {
-                        const val = pm === 'Bank' ? 'Bank Transfer' : pm;
-                        const active = editCoTarget.payMode === val;
-                        return (
-                          <TouchableOpacity
-                            key={pm}
-                            onPress={() => setEditCoTarget((p) => (p ? { ...p, payMode: val } : p))}
-                            style={[
-                              styles.bulkToggleBtn,
-                              { flex: 1, alignItems: 'center', paddingVertical: 7 },
-                              active && { backgroundColor: COLORS.activePillBg, borderColor: COLORS.activePillBorder },
-                            ]}
-                          >
-                            <Text style={[styles.bulkToggleText, { fontSize: 10 }, active && { color: COLORS.activePillText, fontWeight: '800' }]}>
-                              {pm}
-                            </Text>
-                          </TouchableOpacity>
-                        );
-                      })}
-                    </View>
-                  </View>
-                </View>
-                <Text style={styles.inputLabel}>Total Paid Amount (₹)</Text>
-                <TextInput
-                  value={editCoTarget.payAmt}
-                  onChangeText={(v) => setEditCoTarget((p) => (p ? { ...p, payAmt: v } : p))}
-                  keyboardType="numeric"
-                  style={styles.input}
-                />
-                <Text style={styles.inputLabel}>Revision Reason</Text>
-                <TextInput
-                  value={editCoTarget.reason}
-                  onChangeText={(v) => setEditCoTarget((p) => (p ? { ...p, reason: v } : p))}
-                  style={styles.input}
-                />
-                <View style={styles.twoCol}>
-                  <TouchableOpacity onPress={() => setEditCoTarget(null)} style={styles.cancelModalBtn}>
-                    <Text style={styles.cancelModalText}>Cancel</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    disabled={editCoBusy}
-                    onPress={async () => {
-                      const t = editCoTarget;
-                      setEditCoBusy(true);
-                      const res = await reviseCheckout({
-                        stayId: t.stayId,
-                        discount: Math.max(0, Number(t.discount) || 0),
-                        extraChargeAmt: Math.max(0, Number(t.extraAmt) || 0),
-                        extraChargeDesc: t.extraDesc,
-                        payments:
-                          Number(t.payAmt) > 0
-                            ? [{ amount: r2(Number(t.payAmt)), method: t.payMode }]
-                            : [],
-                        reason: t.reason,
-                      });
-                      setEditCoBusy(false);
-                      if (res.ok) {
-                        toast.success(`Check-Out revised for ${t.guestName}.`, 'Check-Out Updated');
-                        setEditCoTarget(null);
-                      } else {
-                        toast.error(res.error || 'Could not revise checkout.', 'Revision Failed');
-                      }
-                    }}
-                    style={[styles.primaryActionBtn, { flex: 1.5 }]}
-                  >
-                    <Text style={styles.primaryActionText}>
-                      {editCoBusy ? 'Saving...' : 'Save Revision'}
-                    </Text>
-                  </TouchableOpacity>
-                </View>
-              </>
-            ) : null}
-          </View>
-        </View>
-      </Modal>
+      {/* Edit Check-Out: full /admin-parity form */}
+      <EditCheckoutSheet
+        target={editCoTarget}
+        defaultGstRate={billSettings.roomGstRate}
+        onClose={() => setEditCoTarget(null)}
+        onSave={async (payload) => {
+          const res = await reviseCheckoutFull(payload);
+          if (res.ok) {
+            setEditCoTarget(null);
+            toast.success(`Check-Out revised for ${payload.guestName || 'guest'}.`, 'Check-Out Updated');
+          }
+          return res;
+        }}
+      />
 
       {/* Website-Parity Checkout Clearance Modal (Hybrid Split Payment + Separate Food Bill!) */}
       <CheckoutClearanceModal

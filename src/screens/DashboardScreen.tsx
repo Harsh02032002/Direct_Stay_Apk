@@ -87,6 +87,12 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
   onOpenReport,
   onOpenPropertySwitch,
 }) => {
+  // Android: a Modal that is still closing when its screen unmounts (or when
+  // another Modal opens) can leave an invisible native dialog that eats every
+  // touch. Let the sheet finish closing before navigating or opening the next.
+  const afterSheetClose = (fn: () => void) => {
+    setTimeout(fn, 320);
+  };
   const {
     state,
     syncing,
@@ -1133,6 +1139,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                         const guest = selectedRoomCard.guestName;
                         const bkgId = selectedRoomCard.activeStay?.id;
                         setSelectedRoomCard(null);
+                        afterSheetClose(() => {
                         if (onOpenPosRoomService) {
                           onOpenPosRoomService({
                             roomNumber: rm,
@@ -1143,6 +1150,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                         } else {
                           onNavigateModule('pos');
                         }
+                        });
                       }}
                       style={styles.sheetSecBtn}
                     >
@@ -1150,12 +1158,15 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                     </TouchableOpacity>
                     <TouchableOpacity
                       onPress={() => {
+                        const stayId = selectedRoomCard.activeStay?.id;
                         setSelectedRoomCard(null);
-                        onNavigateModule('frontDesk', 'inhouse');
+                        afterSheetClose(() =>
+                          onNavigateModule('frontDesk', 'inhouse', stayId ? { checkoutBookingId: stayId, nonce: Date.now() } : undefined)
+                        );
                       }}
                       style={[styles.sheetGoldBtn, { flex: 1, width: undefined }]}
                     >
-                      <Text style={styles.sheetGoldText}>Checkout / full folio</Text>
+                      <Text style={styles.sheetGoldText}>Check-out</Text>
                     </TouchableOpacity>
                   </>
                 ) : (
@@ -1164,11 +1175,13 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                       const rmNo = selectedRoomCard.room.number;
                       const rate = selectedRoomCard.room.rate;
                       setSelectedRoomCard(null);
-                      onNavigateModule('frontDesk', 'checkin', {
-                        roomNumber: rmNo,
-                        rate,
-                        nonce: Date.now(),
-                      });
+                      afterSheetClose(() =>
+                        onNavigateModule('frontDesk', 'checkin', {
+                          roomNumber: rmNo,
+                          rate,
+                          nonce: Date.now(),
+                        })
+                      );
                     }}
                     style={[styles.sheetGoldBtn, { flex: 1, width: undefined }]}
                   >
@@ -1224,13 +1237,15 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                       isFirst={idx === 0}
                       onPress={() => {
                         setPendingSheetOpen(false);
-                        setSettleTarget({
-                          bookingId: item.id,
-                          guestName: item.customerName || 'Guest',
-                          guestMobile: matchedBkg?.mobile,
-                          roomNumber: rm,
-                          balanceDue: Number(item.dueAmount || 0),
-                        });
+                        afterSheetClose(() =>
+                          setSettleTarget({
+                            bookingId: item.id,
+                            guestName: item.customerName || 'Guest',
+                            guestMobile: matchedBkg?.mobile,
+                            roomNumber: rm,
+                            balanceDue: Number(item.dueAmount || 0),
+                          })
+                        );
                       }}
                     />
                   );

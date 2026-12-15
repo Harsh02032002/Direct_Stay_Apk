@@ -90,6 +90,8 @@ interface PmsContextValue {
   logout: () => Promise<void>;
   refreshLiveState: () => Promise<void>;
   createAdvanceBooking: (input: {
+    /** Update this existing reservation instead of creating a new one. */
+    editBookingId?: string;
     guestName: string;
     mobile: string;
     email: string;
@@ -199,6 +201,7 @@ interface PmsContextValue {
     foodGstEnabled?: boolean;
     allowCreditCheckout?: boolean;
   }) => Promise<{ ok: boolean; invoice?: Invoice; foodInvoice?: Invoice; error?: string }>;
+  reviseCheckoutFull: (payload: Record<string, any>) => Promise<{ ok: boolean; error?: string }>;
   reviseCheckout: (input: {
     stayId: string;
     discount: number;
@@ -654,6 +657,27 @@ export const PmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             },
           ]
         : [];
+    // Editing: keep the saved payment records (ids, dates) when the advance total
+    // was not changed in the form; otherwise the form's list replaces them.
+    const editingBkg = input.editBookingId
+      ? state.bookings.find((b) => b.id === input.editBookingId)
+      : undefined;
+    if (editingBkg) {
+      const prevPays = (Array.isArray((editingBkg as any).payments) ? (editingBkg as any).payments : [])
+        .filter((p: any) => Number(p?.amount) > 0)
+        .map((p: any, idx: number) => ({
+          id: String(p.id || `ADV-${editingBkg.id}-${idx}`),
+          amount: r2(Number(p.amount)),
+          method: p.paymentMethod || p.method || editingBkg.paymentMethod || 'UPI',
+          reference: p.reference,
+          date: String(p.date || p.dateTime || editingBkg.bookingDate || todayStr).slice(0, 10),
+        }));
+      const prevTotal = r2(prevPays.reduce((s: number, p: any) => s + p.amount, 0));
+      const formTotal = r2(cleanPayments.reduce((s, p) => s + p.amount, 0));
+      if (prevPays.length > 0 && Math.abs(prevTotal - formTotal) < 0.5) {
+        cleanPayments.splice(0, cleanPayments.length, ...prevPays);
+      }
+    }
     const totalAdvance = r2(cleanPayments.reduce((s, p) => s + p.amount, 0));
     const effectivePayMethod =
       cleanPayments.length > 1
@@ -713,7 +737,7 @@ export const PmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         : input.bookingCategory === 'corporate'
         ? 'CRP-BKG'
         : 'BKG';
-    const bkgId = `${idPrefix}-${Date.now().toString().slice(-6)}`;
+    const bkgId = editingBkg?.id || `${idPrefix}-${Date.now().toString().slice(-6)}`;
     const primaryRoom = state.rooms.find((r) => r.number === selectedRooms[0]);
 
     const createdBooking: Booking = {
@@ -807,7 +831,23 @@ export const PmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         .join(' • '),
     };
 
-    const nextBookings = [createdBooking, ...state.bookings];
+    if (editingBkg) {
+      // Keep what the form does not own: status, booking date, notes, source ids.
+      Object.assign(createdBooking, {
+        ...Object.fromEntries(
+          Object.entries(editingBkg).filter(([k]) => !(k in createdBooking))
+        ),
+        status: editingBkg.status || createdBooking.status,
+        bookingDate: editingBkg.bookingDate || createdBooking.bookingDate,
+        bookingNo: (editingBkg as any).bookingNo || createdBooking.bookingNo,
+        notes: (editingBkg as any).notes || createdBooking.notes,
+        ...((createdBooking as any).idProofFileData ? {} : (editingBkg as any).idProofFileData ? { idProofFileData: (editingBkg as any).idProofFileData } : {}),
+        ...((createdBooking as any).idProofBackFileData ? {} : (editingBkg as any).idProofBackFileData ? { idProofBackFileData: (editingBkg as any).idProofBackFileData } : {}),
+      });
+    }
+    const nextBookings = editingBkg
+      ? state.bookings.map((b) => (b.id === editingBkg.id ? createdBooking : b))
+      : [createdBooking, ...state.bookings];
     const nextRooms = state.rooms.map((rm) =>
       selectedRooms.includes(rm.number) && rm.status === 'Available' && input.checkInDate === todayStr
         ? { ...rm, status: 'Reserved' as RoomStatus }
@@ -823,7 +863,7 @@ export const PmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setSyncing(false);
 
     const guestEmail = String(input.email || createdBooking.email || '').trim();
-    if (res.ok && isValidEmail(guestEmail)) {
+    if (res.ok && !editingBkg && isValidEmail(guestEmail)) {
       void sendBookingEmailApi(session, {
         hotelName: hotelProfile?.name || 'DirectStay Hotel',
         eventType: 'booking_confirmation',
@@ -2121,6 +2161,18 @@ export const PmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       o.id === orderId ? { ...o, ...patch } : o
     );
     setState((prev) => ({ ...prev, posOrders: nextOrders }));
+    // Item edits go through the authoritative POS API (same as /admin): it
+    // recomputes the bill, updates the room folio and stores the order, so the
+    // next live refresh does not bring the old order back.
+    const edited = nextOrders.find((o) => o.id === orderId);
+    if (edited && Array.isArray((patch as any).items)) {
+      const v2 = await authoritativePosOrderV2Api(session, edited as any, undefined, `edit-${Date.now()}`);
+      if (v2.ok) {
+        await loadStateForSession(session);
+        return { ok: true };
+      }
+      return { ok: false, error: v2.error || 'Could not update order on server.' };
+    }
     const res = await syncLiveHotelDataApi(session, { posOrders: nextOrders });
     return res.ok ? { ok: true } : { ok: false, error: res.error };
   };
@@ -2213,6 +2265,21 @@ export const PmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setState((prev) => ({ ...prev, posAdvanceBookings: next }));
     const res = await syncLiveHotelDataApi(session, { posAdvanceBookings: next });
     return res.ok ? { ok: true } : { ok: false, error: res.error };
+  };
+
+  // Full /admin-parity revision: the server treats payments and extraCharges
+  // as complete lists, so the caller sends every row (old + new), never a delta.
+  const reviseCheckoutFull: PmsContextValue['reviseCheckoutFull'] = async (payload) => {
+    if (!session) return { ok: false, error: 'Not authenticated' };
+    setSyncing(true);
+    const res = await authoritativeReviseCheckoutV2Api(session, payload);
+    if (res.ok) {
+      await loadStateForSession(session);
+      setSyncing(false);
+      return { ok: true };
+    }
+    setSyncing(false);
+    return { ok: false, error: res.error || 'Could not revise checkout on server.' };
   };
 
   const reviseCheckout: PmsContextValue['reviseCheckout'] = async (input) => {
@@ -3337,6 +3404,7 @@ export const PmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         performCheckIn,
         performCheckout,
         reviseCheckout,
+        reviseCheckoutFull,
         generateSeparateOrNewInvoice,
         undoCheckout,
         updateRoomStatusOrRate,

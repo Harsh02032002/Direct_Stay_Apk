@@ -478,33 +478,6 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
           </View>
         </ScrollView>
 
-        {/* Quick Top Shortcuts */}
-        <View style={styles.quickShortcutsRow}>
-          <TouchableOpacity
-            onPress={() => setActiveReport('daily_collection_sheet')}
-            style={[
-              styles.quickReportBtn,
-              { backgroundColor: COLORS.activePillBg, borderColor: COLORS.activePillBorder },
-            ]}
-          >
-            <Text style={[styles.quickReportText, { color: COLORS.activePillText }]}>
-              19-Col Collection Sheet
-            </Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            onPress={() => setActiveReport('daily_sales')}
-            style={styles.quickReportBtn}
-          >
-            <Text style={styles.quickReportText}>Daily Sales</Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            onPress={() => setActiveReport('night_audit')}
-            style={styles.quickReportBtn}
-          >
-            <Text style={styles.quickReportText}>Night Audit</Text>
-          </TouchableOpacity>
-        </View>
-
         {/* Grouped Report Catalog Cards */}
         {groupedCatalog.length === 0 ? (
           <View style={styles.card}>
@@ -513,8 +486,17 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
         ) : (
           groupedCatalog.map((group) => (
             <View key={group.category} style={styles.groupBlock}>
-              <Text style={styles.groupTitle}>{group.category}</Text>
-              <View style={styles.hubGrid}>
+              <View style={styles.groupHead}>
+                <Text style={[styles.groupTitle, { marginBottom: 0 }]}>{group.category}</Text>
+                <Text style={styles.groupCount}>
+                  {group.items.length} report{group.items.length > 1 ? 's' : ''}{group.items.length > 1 ? ' · swipe ›' : ''}
+                </Text>
+              </View>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={{ gap: 10, paddingRight: 12 }}
+              >
                 {group.items.map((entry) => {
                   const isFav = favouriteIds.includes(entry.id);
                   return (
@@ -551,7 +533,7 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
                     </TouchableOpacity>
                   );
                 })}
-              </View>
+              </ScrollView>
             </View>
           ))
         )}
@@ -1853,6 +1835,8 @@ const styles = StyleSheet.create({
   quickReportText: { fontSize: 11, fontWeight: '900', color: COLORS.espresso, textAlign: 'center' },
 
   groupBlock: { gap: 8 },
+  groupHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  groupCount: { fontSize: 11, fontWeight: '700', color: COLORS.textMuted },
   groupTitle: {
     fontSize: 12,
     fontWeight: '900',
@@ -1862,7 +1846,8 @@ const styles = StyleSheet.create({
   },
   hubGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 9 },
   hubCard: {
-    width: '48.4%',
+    width: 200,
+    minHeight: 118,
     backgroundColor: COLORS.surface,
     borderRadius: 14,
     borderWidth: 1,

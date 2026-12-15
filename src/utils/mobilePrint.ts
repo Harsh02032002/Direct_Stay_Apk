@@ -1,6 +1,8 @@
 import { Platform, Alert } from 'react-native';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
+import * as FileSystem from 'expo-file-system';
+import * as IntentLauncher from 'expo-intent-launcher';
 
 function openWebPrintDialog(html: string): void {
   if (typeof window === 'undefined' || typeof document === 'undefined') return;
@@ -105,7 +107,45 @@ export async function sharePdfFromHtml(html: string, dialogTitle = 'Share PDF'):
   }
 }
 
+/**
+ * Builds the PDF and opens it in the phone's PDF viewer (Drive PDF viewer,
+ * Files, etc.), so a bill can be checked without a printer. Falls back to the
+ * share sheet when no viewer app is installed.
+ */
+export async function viewPdfFromHtml(html: string, title = 'Invoice'): Promise<void> {
+  try {
+    if (Platform.OS === 'web') {
+      openWebPrintDialog(html);
+      return;
+    }
+    const { uri } = await Print.printToFileAsync({ html });
+    if (Platform.OS === 'android') {
+      try {
+        const contentUri = await FileSystem.getContentUriAsync(uri);
+        await IntentLauncher.startActivityAsync('android.intent.action.VIEW', {
+          data: contentUri,
+          flags: 1, // FLAG_GRANT_READ_URI_PERMISSION
+          type: 'application/pdf',
+        });
+        return;
+      } catch {
+        // No PDF viewer: fall back to the share sheet below
+      }
+    }
+    if (await Sharing.isAvailableAsync()) {
+      await Sharing.shareAsync(uri, { mimeType: 'application/pdf', dialogTitle: title, UTI: 'com.adobe.pdf' });
+    } else {
+      await Print.printAsync({ html });
+    }
+  } catch (err: any) {
+    const msg = String(err?.message || '');
+    if (msg.toLowerCase().includes('cancel')) return;
+    Alert.alert('PDF Error', msg || 'Unable to open the PDF.');
+  }
+}
+
 export const mobilePrint = {
   printHtml,
   sharePdfFromHtml,
+  viewPdfFromHtml,
 };

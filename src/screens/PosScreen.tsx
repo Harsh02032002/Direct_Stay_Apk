@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -148,6 +148,9 @@ export const PosScreen: React.FC<PosScreenProps> = ({ roomServiceTarget, initial
   const configuredFnbGst = Number(hotelProfile?.foodGstRate ?? billSettings.foodGstRate ?? 5);
 
   const [activeTab, setActiveTab] = useState<PosSubTab>('terminal');
+  const bodyScrollRef = useRef<ScrollView>(null);
+  const [advFormOpen, setAdvFormOpen] = useState(false);
+  const ticketCardY = useRef(0);
   useEffect(() => {
     const valid = ['terminal', 'advance_booking', 'kds', 'orders_current', 'orders_history', 'tables', 'catalog', 'qr_menu', 'reports', 'settings'];
     if (initialSubTab && valid.includes(initialSubTab)) setActiveTab(initialSubTab as PosSubTab);
@@ -1150,6 +1153,7 @@ export const PosScreen: React.FC<PosScreenProps> = ({ roomServiceTarget, initial
     setAdvGuest('');
     setAdvPhone('');
     setAdvMenu('');
+    setAdvFormOpen(false);
     Alert.alert('Advance Food Booked', `Total ${formatMoney(advCalc.total)} • Advance ${formatMoney(Number(advPaid) || 0)}`);
   };
 
@@ -1321,8 +1325,12 @@ export const PosScreen: React.FC<PosScreenProps> = ({ roomServiceTarget, initial
       />
 
       <ScrollView
+        ref={bodyScrollRef}
         style={styles.body}
-        contentContainerStyle={styles.bodyContent}
+        contentContainerStyle={[
+          styles.bodyContent,
+          activeTab === 'terminal' && cart.length > 0 ? { paddingBottom: 96 } : null,
+        ]}
         keyboardShouldPersistTaps="handled"
       >
         {/* ================================================================== */}
@@ -1796,7 +1804,12 @@ export const PosScreen: React.FC<PosScreenProps> = ({ roomServiceTarget, initial
             </View>
 
             {/* Current POS Ticket / Cart */}
-            <View style={[styles.card, { borderColor: COLORS.goldBorder }]}>
+            <View
+              style={[styles.card, { borderColor: COLORS.goldBorder }]}
+              onLayout={(e) => {
+                ticketCardY.current = e.nativeEvent.layout.y;
+              }}
+            >
               <View style={styles.rowBetween}>
                 <View style={styles.rowGap6}>
                   <UtensilsCrossed size={15} color={COLORS.goldDark} />
@@ -1938,7 +1951,9 @@ export const PosScreen: React.FC<PosScreenProps> = ({ roomServiceTarget, initial
                         style={styles.openKotBtn}
                       >
                         <ChefHat size={14} color={COLORS.blue} />
-                        <Text style={styles.openKotBtnText}>Send KOT (Open)</Text>
+                        <Text style={styles.openKotBtnText} numberOfLines={1}>
+                          Send KOT
+                        </Text>
                       </TouchableOpacity>
                     ) : null}
                     <TouchableOpacity
@@ -1971,125 +1986,146 @@ export const PosScreen: React.FC<PosScreenProps> = ({ roomServiceTarget, initial
         {/* ================================================================== */}
         {activeTab === 'advance_booking' ? (
           <>
+            {advFormOpen ? (
             <View style={styles.card}>
-              <View style={styles.rowGap6}>
-                <CalendarPlus size={16} color={COLORS.goldDark} />
-                <Text style={styles.cardTitle}>New Advance Food / Banquet Booking</Text>
-              </View>
-              <View style={styles.twoCol}>
-                <TextInput
-                  value={advGuest}
-                  onChangeText={setAdvGuest}
-                  placeholder="Guest / Event Host *"
-                  placeholderTextColor={COLORS.textMuted}
-                  style={[styles.input, { flex: 1 }]}
-                />
-                <TextInput
-                  value={advPhone}
-                  onChangeText={setAdvPhone}
-                  keyboardType="phone-pad"
-                  placeholder="Phone *"
-                  placeholderTextColor={COLORS.textMuted}
-                  style={[styles.input, { flex: 1 }]}
-                />
-              </View>
-              <View style={styles.twoCol}>
-                <TextInput
-                  value={advDate}
-                  onChangeText={setAdvDate}
-                  placeholder="Event Date (YYYY-MM-DD)"
-                  placeholderTextColor={COLORS.textMuted}
-                  style={[styles.input, { flex: 1 }]}
-                />
-                <TextInput
-                  value={advPax}
-                  onChangeText={setAdvPax}
-                  keyboardType="numeric"
-                  placeholder="Total PAX"
-                  placeholderTextColor={COLORS.textMuted}
-                  style={[styles.input, { flex: 0.6 }]}
-                />
-                <TextInput
-                  value={advFocPax}
-                  onChangeText={setAdvFocPax}
-                  keyboardType="numeric"
-                  placeholder="FOC"
-                  placeholderTextColor={COLORS.textMuted}
-                  style={[styles.input, { flex: 0.5 }]}
-                />
-              </View>
-              <View style={styles.twoCol}>
-                <TextInput
-                  value={advRatePerPax}
-                  onChangeText={setAdvRatePerPax}
-                  keyboardType="numeric"
-                  placeholder="Rate / PAX ₹"
-                  placeholderTextColor={COLORS.textMuted}
-                  style={[styles.input, { flex: 1 }]}
-                />
-                <TextInput
-                  value={advPaid}
-                  onChangeText={setAdvPaid}
-                  keyboardType="numeric"
-                  placeholder="Advance Paid ₹"
-                  placeholderTextColor={COLORS.textMuted}
-                  style={[styles.input, { flex: 1 }]}
-                />
-              </View>
-              <TextInput
-                value={advMenu}
-                onChangeText={setAdvMenu}
-                placeholder="Menu Summary / Notes (e.g. Welcome Drink + Paneer Buffet)"
-                placeholderTextColor={COLORS.textMuted}
-                style={styles.input}
-              />
-              <View style={styles.rowBetween}>
-                <TouchableOpacity
-                  onPress={() => setAdvGstEnabled((v) => !v)}
-                  style={[styles.gstToggleBtn, advGstEnabled && styles.gstToggleBtnOn]}
-                >
-                  <Text style={styles.gstToggleText}>
-                    {advGstEnabled ? `GST ${configuredFnbGst}% ON` : 'Without GST'}
-                  </Text>
-                </TouchableOpacity>
                 <View style={styles.rowGap6}>
-                  {(['UPI', 'Cash', 'Card', 'Bank Transfer'] as const).map((pm) => (
-                    <TouchableOpacity
-                      key={pm}
-                      onPress={() => setAdvPayMethod(pm)}
-                      style={[styles.filterChip, advPayMethod === pm && styles.filterChipActive]}
-                    >
-                      <Text
-                        style={[
-                          styles.filterChipText,
-                          advPayMethod === pm && styles.filterChipTextActive,
-                        ]}
+                  <CalendarPlus size={16} color={COLORS.goldDark} />
+                  <Text style={styles.cardTitle}>New Advance Food / Banquet Booking</Text>
+                </View>
+                <View style={styles.twoCol}>
+                  <TextInput
+                    value={advGuest}
+                    onChangeText={setAdvGuest}
+                    placeholder="Guest / Event Host *"
+                    placeholderTextColor={COLORS.textMuted}
+                    style={[styles.input, { flex: 1 }]}
+                  />
+                  <TextInput
+                    value={advPhone}
+                    onChangeText={setAdvPhone}
+                    keyboardType="phone-pad"
+                    placeholder="Phone *"
+                    placeholderTextColor={COLORS.textMuted}
+                    style={[styles.input, { flex: 1 }]}
+                  />
+                </View>
+                <View style={styles.twoCol}>
+                  <Text style={{ flex: 1, fontSize: 10.5, fontWeight: '800', color: COLORS.textSecondary }}>Event date</Text>
+                  <Text style={{ flex: 0.6, fontSize: 10.5, fontWeight: '800', color: COLORS.textSecondary }}>Total PAX</Text>
+                  <Text style={{ flex: 0.5, fontSize: 10.5, fontWeight: '800', color: COLORS.textSecondary }}>FOC</Text>
+                </View>
+                <View style={styles.twoCol}>
+                  <TextInput
+                    value={advDate}
+                    onChangeText={setAdvDate}
+                    placeholder="Event Date (YYYY-MM-DD)"
+                    placeholderTextColor={COLORS.textMuted}
+                    style={[styles.input, { flex: 1 }]}
+                  />
+                  <TextInput
+                    value={advPax}
+                    onChangeText={setAdvPax}
+                    keyboardType="numeric"
+                    placeholder="Total PAX"
+                    placeholderTextColor={COLORS.textMuted}
+                    style={[styles.input, { flex: 0.6 }]}
+                  />
+                  <TextInput
+                    value={advFocPax}
+                    onChangeText={setAdvFocPax}
+                    keyboardType="numeric"
+                    placeholder="FOC"
+                    placeholderTextColor={COLORS.textMuted}
+                    style={[styles.input, { flex: 0.5 }]}
+                  />
+                </View>
+                <View style={styles.twoCol}>
+                  <Text style={{ flex: 1, fontSize: 10.5, fontWeight: '800', color: COLORS.textSecondary }}>Rate / PAX ₹</Text>
+                  <Text style={{ flex: 1, fontSize: 10.5, fontWeight: '800', color: COLORS.textSecondary }}>Advance paid ₹</Text>
+                </View>
+                <View style={styles.twoCol}>
+                  <TextInput
+                    value={advRatePerPax}
+                    onChangeText={setAdvRatePerPax}
+                    keyboardType="numeric"
+                    placeholder="Rate / PAX ₹"
+                    placeholderTextColor={COLORS.textMuted}
+                    style={[styles.input, { flex: 1 }]}
+                  />
+                  <TextInput
+                    value={advPaid}
+                    onChangeText={setAdvPaid}
+                    keyboardType="numeric"
+                    placeholder="Advance Paid ₹"
+                    placeholderTextColor={COLORS.textMuted}
+                    style={[styles.input, { flex: 1 }]}
+                  />
+                </View>
+                <TextInput
+                  value={advMenu}
+                  onChangeText={setAdvMenu}
+                  placeholder="Menu Summary / Notes (e.g. Welcome Drink + Paneer Buffet)"
+                  placeholderTextColor={COLORS.textMuted}
+                  style={styles.input}
+                />
+                <View style={styles.rowBetween}>
+                  <TouchableOpacity
+                    onPress={() => setAdvGstEnabled((v) => !v)}
+                    style={[styles.gstToggleBtn, advGstEnabled && styles.gstToggleBtnOn]}
+                  >
+                    <Text style={styles.gstToggleText}>
+                      {advGstEnabled ? `GST ${configuredFnbGst}% ON` : 'Without GST'}
+                    </Text>
+                  </TouchableOpacity>
+                  <View style={styles.rowGap6}>
+                    {(['UPI', 'Cash', 'Card', 'Bank Transfer'] as const).map((pm) => (
+                      <TouchableOpacity
+                        key={pm}
+                        onPress={() => setAdvPayMethod(pm)}
+                        style={[styles.filterChip, advPayMethod === pm && styles.filterChipActive]}
                       >
-                        {pm}
-                      </Text>
-                    </TouchableOpacity>
-                  ))}
+                        <Text
+                          style={[
+                            styles.filterChipText,
+                            advPayMethod === pm && styles.filterChipTextActive,
+                          ]}
+                        >
+                          {pm}
+                        </Text>
+                      </TouchableOpacity>
+                    ))}
+                  </View>
                 </View>
+                <View style={styles.billAdjustBox}>
+                  <View style={styles.summaryRow}>
+                    <Text style={styles.sumLabel}>Subtotal + GST ({formatMoney(advCalc.gst)})</Text>
+                    <Text style={styles.sumVal}>{formatMoney(advCalc.total)}</Text>
+                  </View>
+                  <View style={styles.summaryRow}>
+                    <Text style={styles.sumLabel}>Balance Remaining</Text>
+                    <Text style={[styles.sumVal, { color: COLORS.rose }]}>{formatMoney(advCalc.balance)}</Text>
+                  </View>
+                </View>
+                <TouchableOpacity onPress={handleCreateAdvanceFood} style={styles.primaryDarkBtn}>
+                  <Text style={styles.primaryDarkBtnText}>Save Advance Food Booking</Text>
+                </TouchableOpacity>
               </View>
-              <View style={styles.billAdjustBox}>
-                <View style={styles.summaryRow}>
-                  <Text style={styles.sumLabel}>Subtotal + GST ({formatMoney(advCalc.gst)})</Text>
-                  <Text style={styles.sumVal}>{formatMoney(advCalc.total)}</Text>
-                </View>
-                <View style={styles.summaryRow}>
-                  <Text style={styles.sumLabel}>Balance Remaining</Text>
-                  <Text style={[styles.sumVal, { color: COLORS.rose }]}>{formatMoney(advCalc.balance)}</Text>
-                </View>
-              </View>
-              <TouchableOpacity onPress={handleCreateAdvanceFood} style={styles.primaryDarkBtn}>
-                <Text style={styles.primaryDarkBtnText}>Save Advance Food Booking</Text>
-              </TouchableOpacity>
-            </View>
+            ) : null}
 
             <View style={styles.card}>
-              <Text style={styles.cardTitle}>
-                Advance Food Bookings ({(state.posAdvanceBookings || []).length})
-              </Text>
+              <View style={styles.rowBetween}>
+                <Text style={[styles.cardTitle, { flex: 1 }]}>
+                  Advance Food Bookings ({(state.posAdvanceBookings || []).length})
+                </Text>
+                <TouchableOpacity
+                  onPress={() => setAdvFormOpen((v) => !v)}
+                  style={{ paddingHorizontal: 12, paddingVertical: 8, borderRadius: 10, backgroundColor: advFormOpen ? COLORS.cream : COLORS.gold }}
+                >
+                  <Text style={{ fontSize: 12, fontWeight: '800', color: COLORS.espresso }}>
+                    {advFormOpen ? 'Close' : '+ Add Booking'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
               {(state.posAdvanceBookings || []).length === 0 ? (
                 <Text style={styles.emptyText}>No advance food bookings recorded yet.</Text>
               ) : (
@@ -3175,6 +3211,26 @@ export const PosScreen: React.FC<PosScreenProps> = ({ roomServiceTarget, initial
         ) : null}
       </ScrollView>
 
+      {/* Sticky cart bar: the bill form sits below a long menu, so jump to it in one tap */}
+      {activeTab === 'terminal' && cart.length > 0 ? (
+        <TouchableOpacity
+          activeOpacity={0.9}
+          onPress={() => bodyScrollRef.current?.scrollTo({ y: Math.max(0, ticketCardY.current - 8), animated: true })}
+          style={styles.cartBar}
+        >
+          <View style={{ flex: 1 }}>
+            <Text style={styles.cartBarQty}>
+              {cart.reduce((s, c) => s + c.qty, 0)} item{cart.reduce((s, c) => s + c.qty, 0) > 1 ? 's' : ''}
+              {editingOrder ? ` · Editing ${editingOrder.orderNumber || ''}` : ''}
+            </Text>
+            <Text style={styles.cartBarTotal}>{formatMoney(billSummary.grandTotal)}</Text>
+          </View>
+          <View style={styles.cartBarBtn}>
+            <Text style={styles.cartBarBtnText}>View bill ›</Text>
+          </View>
+        </TouchableOpacity>
+      ) : null}
+
       {/* ==================================================================== */}
       {/* CHECKOUT & SETTLEMENT MODAL                                          */}
       {/* ==================================================================== */}
@@ -3785,6 +3841,8 @@ const styles = StyleSheet.create({
   holdBtnText: { fontSize: 11.5, fontWeight: '800', color: COLORS.amber },
   openKotBtn: {
     flex: 1,
+    minWidth: 0,
+    paddingHorizontal: 6,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -3795,7 +3853,29 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: COLORS.blueBorder,
   },
-  openKotBtnText: { fontSize: 11.5, fontWeight: '800', color: COLORS.blue },
+  openKotBtnText: { fontSize: 11.5, fontWeight: '800', color: COLORS.blue, flexShrink: 1 },
+  cartBar: {
+    position: 'absolute',
+    left: 12,
+    right: 12,
+    bottom: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingVertical: 10,
+    paddingHorizontal: 14,
+    borderRadius: 16,
+    backgroundColor: COLORS.espresso,
+    elevation: 8,
+    shadowColor: '#000',
+    shadowOpacity: 0.2,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 3 },
+  },
+  cartBarQty: { fontSize: 11.5, fontWeight: '700', color: '#E9DFC9' },
+  cartBarTotal: { fontSize: 17, fontWeight: '800', color: '#FFFFFF', marginTop: 1 },
+  cartBarBtn: { paddingHorizontal: 14, paddingVertical: 9, borderRadius: 11, backgroundColor: COLORS.gold },
+  cartBarBtnText: { fontSize: 13, fontWeight: '800', color: COLORS.espresso },
   settleBtn: {
     flex: 1.2,
     alignItems: 'center',

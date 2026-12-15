@@ -226,3 +226,70 @@ export function renderDigitalMenuQrStandeeHtml(params: {
   </div>
 </body></html>`;
 }
+
+/**
+ * Separate Food Bill for a stay (like /admin's "Food Bill" button): every
+ * non-voided POS order posted to this stay, item-wise, with food GST, on one A4 bill.
+ * Returns null when the stay has no food orders.
+ */
+export function renderStayFoodBillHtml(params: {
+  posOrders: PosOrder[];
+  stayIds: Array<string | undefined | null>;
+  roomNumber?: string;
+  checkInDate?: string;
+  checkOutDate?: string;
+  guestName?: string;
+  billNumber?: string;
+  hotel: HotelProfile | null;
+}): string | null {
+  const ids = new Set(params.stayIds.filter(Boolean).map(String));
+  const rooms = String(params.roomNumber || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const inRange = (o: any) => {
+    const d = String(o.date || o.orderDate || o.dateTime || '').slice(0, 10);
+    if (!d || !params.checkInDate) return true;
+    return d >= params.checkInDate && (!params.checkOutDate || d <= params.checkOutDate);
+  };
+  const orders = (params.posOrders || []).filter((o: any) => {
+    const st = String(o.status || '').toLowerCase();
+    const ks = String(o.kotStatus || '').toLowerCase();
+    if (o.isVoided || o.voidedAt || o.isCancelled || st === 'void' || st === 'voided' || st === 'cancelled' || ks === 'cancelled') return false;
+    if (o.bookingId && ids.has(String(o.bookingId))) return true;
+    if (o.checkInId && ids.has(String(o.checkInId))) return true;
+    return (
+      !o.bookingId &&
+      o.orderType === 'Room Service' &&
+      rooms.includes(String(o.roomNumber || '').trim()) &&
+      inRange(o)
+    );
+  });
+  if (orders.length === 0) return null;
+  const sum = (k: string) => orders.reduce((s, o: any) => s + (Number(o[k]) || 0), 0);
+  const taxAmount = orders.reduce((s, o: any) => s + (Number(o.taxAmount ?? o.gstAmount) || 0), 0);
+  const grand = orders.reduce((s, o: any) => s + (Number(o.grandTotal ?? o.totalAmount) || 0), 0);
+  const paid = sum('amountPaid');
+  const firstRate = orders.find((o: any) => Number(o.gstRate) > 0) as any;
+  const merged: any = {
+    id: params.billNumber || 'FOOD',
+    orderNumber: params.billNumber ? `${params.billNumber}-FOOD` : `FOOD-${orders.length}`,
+    orderType: 'Room Service',
+    roomNumber: params.roomNumber,
+    guestName: params.guestName,
+    date: [params.checkInDate, params.checkOutDate].filter(Boolean).join(' → '),
+    items: orders.flatMap((o: any) => o.items || []),
+    subtotal: sum('subtotal'),
+    discount: sum('discount'),
+    packagingCharge: sum('packagingCharge'),
+    taxAmount,
+    gstRate: firstRate ? Number(firstRate.gstRate) : undefined,
+    isWithoutGst: taxAmount <= 0,
+    totalAmount: grand,
+    grandTotal: grand,
+    amountPaid: paid,
+    paymentMethod: 'Room Folio',
+    paymentStatus: `${orders.length} order${orders.length > 1 ? 's' : ''} · ${orders.map((o: any) => o.orderNumber || o.id).join(', ')}`,
+  };
+  return renderPosFoodInvoiceHtml(merged, params.hotel, 'a4');
+}

@@ -889,10 +889,12 @@ export async function authoritativeUndoCheckoutV2Api(
 export async function authoritativePosOrderV2Api(
   session: AdminSession,
   order: Record<string, any>,
-  apiBaseUrl: string = LIVE_API_BASE_URL
+  apiBaseUrl: string = LIVE_API_BASE_URL,
+  idemSuffix?: string
 ): Promise<{ ok: boolean; data?: any; error?: string }> {
   try {
-    const idem = `mob-pos-${session.hotelId}-${order.id || Date.now()}`;
+    // An edit must not reuse the create key, or the server replays the original save.
+    const idem = `mob-pos-${session.hotelId}-${order.id || Date.now()}${idemSuffix ? `-${idemSuffix}` : ''}`;
     const res = await fetch(`${apiBaseUrl}/api/pos/orders`, {
       method: 'POST',
       headers: {
@@ -1018,5 +1020,127 @@ export async function sendDailySalesReportNowApi(
     return { ok: true, message: json?.message || 'Daily sales report emailed.' };
   } catch (err: any) {
     return { ok: false, error: err?.message || 'Network error' };
+  }
+}
+
+// ---- Guest profiles (/api/custom-guests), same store as /admin Guest Profiles ----
+const mobileKey = (m: unknown) => String(m || '').replace(/\D/g, '').slice(-10);
+
+/** Absolute URL for a stored photo: server keeps ID photos as /api/media/<hash>. */
+export function resolveMediaUri(uri?: string, apiBaseUrl: string = LIVE_API_BASE_URL): string {
+  const u = String(uri || '').trim();
+  if (!u) return '';
+  if (u.startsWith('/')) return `${apiBaseUrl}${u}`;
+  return u;
+}
+
+export async function fetchGuestProfilesApi(
+  session: AdminSession,
+  apiBaseUrl: string = LIVE_API_BASE_URL
+): Promise<any[]> {
+  try {
+    const res = await fetch(
+      `${apiBaseUrl}/api/custom-guests?hotelId=${encodeURIComponent(session.hotelId)}&_ts=${Date.now()}`,
+      { headers: buildAuthHeaders(session) }
+    );
+    const json = await res.json().catch(() => ({}));
+    return res.ok && Array.isArray(json?.guests) ? json.guests : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Saved ID photos/number for a mobile number, from the guest profile. */
+export async function findGuestIdFromProfileApi(
+  session: AdminSession,
+  mobile: string
+): Promise<{ front?: string; back?: string; idType?: string; idNumber?: string } | null> {
+  const key = mobileKey(mobile);
+  if (key.length !== 10) return null;
+  const list = await fetchGuestProfilesApi(session);
+  const g = list.find((x) => mobileKey(x?.mobile) === key);
+  if (!g) return null;
+  return {
+    front: g.idProofFileData || undefined,
+    back: g.idProofBackFileData || undefined,
+    idType: g.idType,
+    idNumber: g.idNumber || g.aadhaarNumber,
+  };
+}
+
+/**
+ * Creates/updates the guest profile (matched by mobile) with name, contact and
+ * ID details + photos, like /admin does after a check-in. Never wipes saved
+ * fields with blanks. Returns false on failure; the stay itself is unaffected.
+ */
+export async function saveGuestIdToProfileApi(
+  session: AdminSession,
+  d: {
+    name: string;
+    mobile: string;
+    email?: string;
+    address?: string;
+    companyName?: string;
+    gstNumber?: string;
+    idType?: string;
+    idNumber?: string;
+    idProofFileData?: string;
+    idProofBackFileData?: string;
+  },
+  apiBaseUrl: string = LIVE_API_BASE_URL
+): Promise<boolean> {
+  const key = mobileKey(d.mobile);
+  if (key.length !== 10 || !String(d.name || '').trim()) return false;
+  if (!String(d.idNumber || '').trim() && !d.idProofFileData && !d.idProofBackFileData) return false;
+  try {
+    const list = await fetchGuestProfilesApi(session, apiBaseUrl);
+    const existing = list.find((x) => mobileKey(x?.mobile) === key) || null;
+    const now = new Date().toISOString();
+    const base: Record<string, any> = existing
+      ? { ...existing }
+      : {
+          id: `custom_gst_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          nationality: 'Indian',
+          isVip: false,
+          notes: '',
+          totalStays: 0,
+          totalSpent: 0,
+          pendingBalance: 0,
+          currentStatus: 'Registered',
+          idVerified: false,
+          history: [],
+          createdAt: now.slice(0, 10),
+        };
+    const set = (k: string, v: unknown) => {
+      const t = typeof v === 'string' ? v.trim() : v;
+      if (t !== undefined && t !== null && t !== '') base[k] = t;
+    };
+    set('name', d.name);
+    set('mobile', d.mobile);
+    set('email', d.email);
+    set('address', d.address);
+    set('companyName', d.companyName);
+    set('gstNumber', d.gstNumber);
+    const idNum = String(d.idNumber || '').trim();
+    const idType = /aadhaar/i.test(String(d.idType || '')) ? 'Aadhaar' : String(d.idType || '').replace(/ Card$/i, '');
+    if (idNum) {
+      set('idType', idType);
+      set('idNumber', idNum);
+      if (idType === 'Aadhaar') set('aadhaarNumber', idNum);
+      if (idType === 'Passport') set('passportNumber', idNum);
+    }
+    // Only send photos that are new (data URIs) or already stored media links
+    if (d.idProofFileData) set('idProofFileData', d.idProofFileData);
+    if (d.idProofBackFileData) set('idProofBackFileData', d.idProofBackFileData);
+    if (idNum || d.idProofFileData) base.idVerified = true;
+    base.updatedAt = now;
+    const res = await fetch(`${apiBaseUrl}/api/custom-guests`, {
+      method: 'POST',
+      headers: buildAuthHeaders(session),
+      body: JSON.stringify({ hotelId: session.hotelId, guests: [base] }),
+    });
+    return res.ok;
+  } catch {
+    return false;
   }
 }

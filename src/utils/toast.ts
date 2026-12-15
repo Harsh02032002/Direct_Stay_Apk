@@ -1,3 +1,4 @@
+import { Alert } from 'react-native';
 export type ToastSeverity = 'success' | 'error' | 'warning' | 'info';
 
 export interface ToastItem {
@@ -66,7 +67,15 @@ export function showToast(
 
 export const toast = {
   success: (message: string, title?: string) => showToast(message, 'success', title),
-  error: (message: string, title?: string) => showToast(message, 'error', title),
-  warning: (message: string, title?: string) => showToast(message, 'warning', title),
+  // Errors and warnings use a native alert: the toast overlay sits behind open sheets/modals
+  // (checkout, payment), so a blocked action there looked like a dead button.
+  error: (message: string, title?: string) => {
+    Alert.alert(title || 'Error', String(message || '').trim() || 'Something went wrong.');
+    return '';
+  },
+  warning: (message: string, title?: string) => {
+    Alert.alert(title || 'Please check', String(message || '').trim());
+    return '';
+  },
   info: (message: string, title?: string) => showToast(message, 'info', title),
 };
