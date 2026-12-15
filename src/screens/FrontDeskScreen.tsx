@@ -8,6 +8,7 @@ import {
   StyleSheet,
   Alert,
   Modal,
+  Image,
 } from 'react-native';
 import {
   Calendar,
@@ -37,8 +38,12 @@ import {
   UserCheck,
   QrCode,
   AlertTriangle,
+  ChevronDown,
+  Camera,
+  Image as ImageIcon,
 } from 'lucide-react-native';
 import { openWhatsAppSafe } from '../utils/iosPlatformHelpers';
+import { captureIdPhoto } from '../utils/idPhoto';
 import { usePms } from '../context/PmsContext';
 import { COLORS } from '../theme/colors';
 import { BookedServiceSelection, Booking, GuestCheckIn } from '../types/pms';
@@ -180,6 +185,12 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
   const [email, setEmail] = useState('');
   const [idType, setIdType] = useState('Aadhaar Card');
   const [aadhaar, setAadhaar] = useState('');
+  const [idFrontPhoto, setIdFrontPhoto] = useState('');
+  const [idBackPhoto, setIdBackPhoto] = useState('');
+  // Step-by-step check-in / booking form (1 Guest & ID, 2 Stay & Room, 3 Add-ons, 4 Payment)
+  const [formStep, setFormStep] = useState(1);
+  const [bookingTypeOpen, setBookingTypeOpen] = useState(false);
+  const [prefillOpen, setPrefillOpen] = useState(false);
   const [address, setAddress] = useState('');
   const [nationality, setNationality] = useState('Indian');
   const [comingFrom, setComingFrom] = useState('');
@@ -625,6 +636,8 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
     setEmail(b.email || '');
     setIdType(b.idType || 'Aadhaar Card');
     setAadhaar(b.aadhaarNumber || b.idNumber || '');
+    setIdFrontPhoto(String((b as any).idProofFileData || '').startsWith('data:') ? (b as any).idProofFileData : '');
+    setIdBackPhoto(String((b as any).idProofBackFileData || '').startsWith('data:') ? (b as any).idProofBackFileData : '');
     setAddress(b.address || '');
     setCompanyName(b.companyName || '');
     setGstNumber(b.gstNumber || '');
@@ -700,12 +713,42 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
     setSubMode('checkin');
   };
 
+  /** Moving forward checks the steps being left, so a missing name or mobile is caught on the step it belongs to. */
+  const goToFormStep = (target: number) => {
+    const next = Math.max(1, Math.min(4, target));
+    if (next > 1 && formStep <= 1) {
+      if (!guestName.trim()) {
+        toast.error('Please enter the guest full name.', 'Missing Guest Name');
+        return;
+      }
+      if (mobile.replace(/\D/g, '').length < 10) {
+        toast.error('Please enter a valid 10-digit mobile number.', 'Invalid Mobile');
+        return;
+      }
+    }
+    if (next > 2 && formStep <= 2) {
+      if (checkOutDate < checkInDate) {
+        toast.error('Check-out date cannot be before Check-in date.', 'Invalid Dates');
+        return;
+      }
+      if (!(bulkMode ? selectedBulkRooms.length > 0 : String(roomNumber || '').trim())) {
+        toast.error('Please select a room.', 'Room Required');
+        return;
+      }
+    }
+    setFormStep(next);
+  };
+
   const resetForm = () => {
+    setFormStep(1);
+    setPrefillOpen(false);
     setLinkedBookingId('');
     setGuestName('');
     setMobile('');
     setEmail('');
     setAadhaar('');
+    setIdFrontPhoto('');
+    setIdBackPhoto('');
     setAddress('');
     setComingFrom('');
     setGoingTo('');
@@ -784,6 +827,8 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
       mobile,
       email,
       aadhaarNumber: aadhaar,
+      idProofFileData: idFrontPhoto || undefined,
+      idProofBackFileData: idBackPhoto || undefined,
       address,
       companyName,
       gstNumber,
@@ -891,6 +936,8 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
       email,
       idType,
       aadhaarNumber: aadhaar,
+      idProofFileData: idFrontPhoto || undefined,
+      idProofBackFileData: idBackPhoto || undefined,
       address,
       nationality,
       comingFrom,
@@ -1176,7 +1223,6 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
 
       {(subMode === 'reservations' ||
         subMode === 'inhouse' ||
-        subMode === 'checkin' ||
         subMode === 'guests' ||
         subMode === 'groups' ||
         subMode === 'noshow' ||
@@ -1191,7 +1237,7 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
           onChangeToDate={setToDate}
           searchQuery={searchQuery}
           onChangeSearch={setSearchQuery}
-          showUpcoming={subMode === 'reservations' || subMode === 'checkin'}
+          showUpcoming={subMode === 'reservations'}
           searchPlaceholder="Search guest name, mobile, room..."
         />
       )}
@@ -1287,10 +1333,19 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
             ) : null}
 
             {subMode === 'checkin' && filteredReservations.length > 0 && (
-              <View style={styles.prefillBox}>
-                <Text style={styles.prefillLabel}>
-                  TAP TO PREFILL FROM ADVANCE BOOKING ({filteredReservations.length}):
-                </Text>
+              <View style={{ marginBottom: 10 }}>
+                <TouchableOpacity
+                  activeOpacity={0.85}
+                  onPress={() => setPrefillOpen((v) => !v)}
+                  style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 11, paddingVertical: 9, borderRadius: 11, borderWidth: 1, borderColor: COLORS.goldBorder, backgroundColor: COLORS.cream }}
+                >
+                  <Text style={{ fontSize: 12, fontWeight: '800', color: COLORS.espresso }}>
+                    Check-in an advance booking ({filteredReservations.length})
+                  </Text>
+                  <ChevronDown size={16} color={COLORS.goldDark} style={{ transform: [{ rotate: prefillOpen ? '180deg' : '0deg' }] }} />
+                </TouchableOpacity>
+                {prefillOpen ? (
+                  <View style={[styles.prefillBox, { marginTop: 6 }]}>
                 <ScrollView horizontal showsHorizontalScrollIndicator={false}>
                   <View style={{ flexDirection: 'row', gap: 8 }}>
                     {filteredReservations.map((b) => {
@@ -1300,7 +1355,11 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
                       return (
                         <TouchableOpacity
                           key={b.id}
-                          onPress={() => loadAdvanceBookingIntoCheckIn(b)}
+                          onPress={() => {
+                            loadAdvanceBookingIntoCheckIn(b);
+                            setPrefillOpen(false);
+                            setFormStep(1);
+                          }}
                           style={[
                             styles.prefillChip,
                             linkedBookingId === b.id && styles.prefillChipActive,
@@ -1317,65 +1376,95 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
                     })}
                   </View>
                 </ScrollView>
+                  </View>
+                ) : null}
               </View>
             )}
 
+            {/* Step indicator: one section of the form at a time */}
+            <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 12, gap: 4 }}>
+              {['Guest & ID', 'Stay & Room', 'Add-ons', 'Payment'].map((lbl, idx) => {
+                const n = idx + 1;
+                const done = formStep > n;
+                const active = formStep === n;
+                return (
+                  <TouchableOpacity
+                    key={lbl}
+                    activeOpacity={0.8}
+                    onPress={() => goToFormStep(n)}
+                    style={{ flex: 1, alignItems: 'center', gap: 4 }}
+                  >
+                    <View style={{ width: 26, height: 26, borderRadius: 13, alignItems: 'center', justifyContent: 'center', backgroundColor: active || done ? COLORS.gold : '#FFFFFF', borderWidth: 1.5, borderColor: active || done ? COLORS.goldDark : COLORS.border }}>
+                      <Text style={{ fontSize: 12, fontWeight: '900', color: active || done ? COLORS.espresso : COLORS.textMuted }}>{done ? '✓' : n}</Text>
+                    </View>
+                    <Text style={{ fontSize: 10, fontWeight: active ? '900' : '700', color: active ? COLORS.goldDark : COLORS.textSecondary }} numberOfLines={1}>
+                      {lbl}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+
+            {formStep === 1 && (
+            <>
             {/* ============ BOOKING TYPE SELECTOR (EXACT /admin 4 OPTIONS) ============ */}
             <View style={{ marginBottom: 10 }}>
               <Text style={{ fontSize: 11, fontWeight: '800', color: COLORS.goldDark, letterSpacing: 0.7, marginBottom: 7 }}>
-                BOOKING TYPE (INDIVIDUAL / GROUP / CORPORATE / EVENT)
+                BOOKING TYPE
               </Text>
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 7 }}>
-                {(
+              {(() => {
+                const typeOptions = (
                   [
                     { id: 'individual', title: 'Individual', sub: 'Single guest or family', Icon: UserCheck },
                     { id: 'group', title: 'Group', sub: 'Block of rooms • rooming list', Icon: Users },
                     { id: 'corporate', title: 'Corporate', sub: 'Negotiated rate • direct bill', Icon: Building2 },
                     { id: 'event', title: 'Event / Banquet', sub: 'Venue • catering + AV', Icon: Sparkles },
                   ] as const
-                ).map((opt) => {
-                  const active = bookingCategory === opt.id;
-                  const OptIcon = opt.Icon;
-                  return (
+                );
+                const current = typeOptions.find((o) => o.id === bookingCategory) || typeOptions[0];
+                const CurIcon = current.Icon;
+                return (
+                  <View>
                     <TouchableOpacity
-                      key={opt.id}
                       activeOpacity={0.85}
-                      onPress={() => handleSelectBookingCategory(opt.id)}
-                      style={{
-                        width: '48.5%',
-                        flexDirection: 'row',
-                        alignItems: 'flex-start',
-                        gap: 8,
-                        padding: 10,
-                        borderRadius: 12,
-                        borderWidth: 1.5,
-                        borderColor: active ? COLORS.gold : COLORS.border,
-                        backgroundColor: active ? '#FDF8ED' : '#FFFFFF',
-                      }}
+                      onPress={() => setBookingTypeOpen((v) => !v)}
+                      style={[styles.input, { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 0 }]}
                     >
-                      <OptIcon
-                        size={16}
-                        color={active ? COLORS.goldDark : COLORS.textMuted}
-                        style={{ marginTop: 1 }}
-                      />
+                      <CurIcon size={16} color={COLORS.goldDark} />
                       <View style={{ flex: 1 }}>
-                        <Text
-                          style={{
-                            fontSize: 12,
-                            fontWeight: '900',
-                            color: active ? COLORS.goldDark : COLORS.textPrimary,
-                          }}
-                        >
-                          {opt.title}
-                        </Text>
-                        <Text style={{ fontSize: 10, color: COLORS.textSecondary, marginTop: 1 }} numberOfLines={2}>
-                          {opt.sub}
-                        </Text>
+                        <Text style={{ fontSize: 13, fontWeight: '800', color: COLORS.textPrimary }}>{current.title}</Text>
+                        <Text style={{ fontSize: 10.5, color: COLORS.textSecondary }} numberOfLines={1}>{current.sub}</Text>
                       </View>
+                      <ChevronDown size={16} color={COLORS.textMuted} style={{ transform: [{ rotate: bookingTypeOpen ? '180deg' : '0deg' }] }} />
                     </TouchableOpacity>
-                  );
-                })}
-              </View>
+                    {bookingTypeOpen ? (
+                      <View style={{ marginTop: 4, borderWidth: 1, borderColor: COLORS.border, borderRadius: 12, backgroundColor: '#FFFFFF', overflow: 'hidden' }}>
+                        {typeOptions.map((opt, i) => {
+                          const active = opt.id === bookingCategory;
+                          const OptIcon = opt.Icon;
+                          return (
+                            <TouchableOpacity
+                              key={opt.id}
+                              activeOpacity={0.85}
+                              onPress={() => {
+                                handleSelectBookingCategory(opt.id);
+                                setBookingTypeOpen(false);
+                              }}
+                              style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, paddingVertical: 10, backgroundColor: active ? '#FDF8ED' : '#FFFFFF', borderTopWidth: i === 0 ? 0 : 1, borderTopColor: COLORS.border }}
+                            >
+                              <OptIcon size={15} color={active ? COLORS.goldDark : COLORS.textMuted} />
+                              <View style={{ flex: 1 }}>
+                                <Text style={{ fontSize: 12.5, fontWeight: '800', color: active ? COLORS.goldDark : COLORS.textPrimary }}>{opt.title}</Text>
+                                <Text style={{ fontSize: 10.5, color: COLORS.textSecondary }}>{opt.sub}</Text>
+                              </View>
+                            </TouchableOpacity>
+                          );
+                        })}
+                      </View>
+                    ) : null}
+                  </View>
+                );
+              })()}
 
               {/* Dynamic Extra Fields for Group / Corporate / Event */}
               {bookingCategory === 'group' && (
@@ -1560,6 +1649,59 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
                 </View>
               </View>
 
+              {/* ID proof photo: camera or gallery, front and back */}
+              <Text style={styles.inputLabel}>{idType} Photo</Text>
+              <View style={{ flexDirection: 'row', gap: 10, marginBottom: 10 }}>
+                {([
+                  { side: 'Front', uri: idFrontPhoto, set: setIdFrontPhoto },
+                  { side: 'Back', uri: idBackPhoto, set: setIdBackPhoto },
+                ] as const).map((slot) => (
+                  <View key={slot.side} style={{ flex: 1 }}>
+                    {slot.uri ? (
+                      <View style={{ borderRadius: 12, overflow: 'hidden', borderWidth: 1, borderColor: COLORS.goldBorder }}>
+                        <Image source={{ uri: slot.uri }} style={{ width: '100%', height: 96 }} resizeMode="cover" />
+                        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 8, paddingVertical: 5, backgroundColor: COLORS.cream }}>
+                          <Text style={{ fontSize: 10.5, fontWeight: '800', color: COLORS.espresso }}>{slot.side} ✓</Text>
+                          <TouchableOpacity onPress={() => slot.set('')} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+                            <X size={14} color={COLORS.textSecondary} />
+                          </TouchableOpacity>
+                        </View>
+                      </View>
+                    ) : (
+                      <View style={{ borderRadius: 12, borderWidth: 1, borderStyle: 'dashed', borderColor: COLORS.goldBorder, padding: 8, backgroundColor: '#FFFFFF', gap: 6 }}>
+                        <Text style={{ fontSize: 11, fontWeight: '800', color: COLORS.textSecondary, textAlign: 'center' }}>{slot.side} side</Text>
+                        <View style={{ flexDirection: 'row', gap: 6 }}>
+                          <TouchableOpacity
+                            activeOpacity={0.85}
+                            onPress={async () => {
+                              const r = await captureIdPhoto('camera');
+                              if (r.uri) slot.set(r.uri);
+                              else if (r.error) toast.error(r.error, 'ID Photo');
+                            }}
+                            style={{ flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4, paddingVertical: 7, borderRadius: 9, backgroundColor: COLORS.gold }}
+                          >
+                            <Camera size={13} color={COLORS.espresso} />
+                            <Text style={{ fontSize: 11, fontWeight: '800', color: COLORS.espresso }}>Camera</Text>
+                          </TouchableOpacity>
+                          <TouchableOpacity
+                            activeOpacity={0.85}
+                            onPress={async () => {
+                              const r = await captureIdPhoto('gallery');
+                              if (r.uri) slot.set(r.uri);
+                              else if (r.error) toast.error(r.error, 'ID Photo');
+                            }}
+                            style={{ flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4, paddingVertical: 7, borderRadius: 9, borderWidth: 1, borderColor: COLORS.border, backgroundColor: '#FFFFFF' }}
+                          >
+                            <ImageIcon size={13} color={COLORS.textPrimary} />
+                            <Text style={{ fontSize: 11, fontWeight: '800', color: COLORS.textPrimary }}>Gallery</Text>
+                          </TouchableOpacity>
+                        </View>
+                      </View>
+                    )}
+                  </View>
+                ))}
+              </View>
+
               {subMode === 'checkin' && (
                 <>
                   <View style={styles.twoCol}>
@@ -1712,7 +1854,12 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
               )}
             </View>
 
+            </>
+            )}
+
             {/* ============ STEP 2: STAY, ROOM & 12H AM/PM TIMINGS ============ */}
+            {formStep === 2 && (
+            <>
             <View style={{ borderTopWidth: 1, borderTopColor: COLORS.border, paddingTop: 10, marginBottom: 8 }}>
               <Text style={{ fontSize: 11, fontWeight: '800', color: COLORS.goldDark, letterSpacing: 0.7, marginBottom: 8 }}>
                 2. STAY, ROOMS &amp; 12H AM/PM TIMINGS
@@ -2100,7 +2247,12 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
               )}
             </View>
 
+            </>
+            )}
+
             {/* ============ STEP 3: ADD-ONS, EXTRA BED, EARLY/LATE & WATER BOTTLES ============ */}
+            {formStep === 3 && (
+            <>
             <View style={{ borderTopWidth: 1, borderTopColor: COLORS.border, paddingTop: 10, marginBottom: 8 }}>
               <Text style={{ fontSize: 11, fontWeight: '800', color: COLORS.goldDark, letterSpacing: 0.7, marginBottom: 8 }}>
                 3. OPTIONAL ADD-ONS, EXTRA BED &amp; WATER BOTTLES (OFF BY DEFAULT)
@@ -2269,7 +2421,12 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
               </View>
             </View>
 
+            </>
+            )}
+
             {/* ============ STEP 4: GST MODE, DISCOUNT & PAYMENT SETTLEMENT ============ */}
+            {formStep === 4 && (
+            <>
             <View style={{ borderTopWidth: 1, borderTopColor: COLORS.border, paddingTop: 10, marginBottom: 8 }}>
               <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
                 <Text style={{ fontSize: 11, fontWeight: '800', color: COLORS.goldDark, letterSpacing: 0.7 }}>
@@ -2663,6 +2820,32 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
                     })`}
               </Text>
             </TouchableOpacity>
+            </>
+            )}
+
+            {/* Step navigation */}
+            <View style={{ flexDirection: 'row', gap: 10, marginTop: 12 }}>
+              {formStep > 1 ? (
+                <TouchableOpacity
+                  activeOpacity={0.85}
+                  onPress={() => setFormStep((st) => Math.max(1, st - 1))}
+                  style={{ flex: 1, paddingVertical: 12, borderRadius: 12, borderWidth: 1.5, borderColor: COLORS.border, alignItems: 'center', backgroundColor: '#FFFFFF' }}
+                >
+                  <Text style={{ fontSize: 13, fontWeight: '800', color: COLORS.textPrimary }}>Back</Text>
+                </TouchableOpacity>
+              ) : null}
+              {formStep < 4 ? (
+                <TouchableOpacity
+                  activeOpacity={0.85}
+                  onPress={() => goToFormStep(formStep + 1)}
+                  style={{ flex: 2, paddingVertical: 12, borderRadius: 12, alignItems: 'center', backgroundColor: COLORS.gold, borderWidth: 1.5, borderColor: COLORS.goldDark }}
+                >
+                  <Text style={{ fontSize: 13, fontWeight: '900', color: COLORS.espresso }}>
+                    Next · {['', 'Stay & Room', 'Add-ons', 'Payment'][formStep]}
+                  </Text>
+                </TouchableOpacity>
+              ) : null}
+            </View>
           </View>
         )}
 

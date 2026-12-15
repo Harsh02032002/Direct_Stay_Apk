@@ -94,6 +94,9 @@ interface PmsContextValue {
     mobile: string;
     email: string;
     aadhaarNumber: string;
+    /** ID proof photos as data URIs; the server stores them as media files. */
+    idProofFileData?: string;
+    idProofBackFileData?: string;
     address: string;
     companyName?: string;
     gstNumber?: string;
@@ -131,6 +134,9 @@ interface PmsContextValue {
     email?: string;
     idType?: string;
     aadhaarNumber: string;
+    /** ID proof photos as data URIs; the server stores them as media files. */
+    idProofFileData?: string;
+    idProofBackFileData?: string;
     address: string;
     nationality?: string;
     comingFrom?: string;
@@ -728,6 +734,8 @@ export const PmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       mobile: input.mobile.trim(),
       email: input.email.trim(),
       aadhaarNumber: input.aadhaarNumber.trim(),
+      ...(input.idProofFileData ? { idProofFileData: input.idProofFileData } : {}),
+      ...(input.idProofBackFileData ? { idProofBackFileData: input.idProofBackFileData } : {}),
       address: input.address.trim(),
       companyName: input.companyName?.trim() || '',
       gstNumber: input.withGst ? input.gstNumber?.trim() || '' : '',
@@ -1046,6 +1054,8 @@ export const PmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       aadhaarNumber: input.aadhaarNumber.trim(),
       idType: input.idType || 'Aadhaar Card',
       idNumber: input.aadhaarNumber.trim(),
+      ...(input.idProofFileData ? { idProofFileData: input.idProofFileData } : {}),
+      ...(input.idProofBackFileData ? { idProofBackFileData: input.idProofBackFileData } : {}),
       address: input.address.trim(),
       nationality: input.nationality || 'Indian',
       comingFrom: input.comingFrom?.trim() || '',
