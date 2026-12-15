@@ -23,6 +23,7 @@ import {
   UtensilsCrossed,
   Wallet,
   X,
+  BadgeCheck,
 } from 'lucide-react-native';
 import { AdminModuleId } from '../types/pms';
 import { COLORS, RADII } from '../theme/colors';
@@ -34,25 +35,153 @@ interface ModuleTile {
   Icon: any;
   group: 'Operations' | 'Billing & Finance' | 'Management & Channels';
   neutral?: boolean;
+  /** Sub-modules (same as the /admin sidebar); each opens that tab directly. */
+  subs?: Array<{ id: string; label: string }>;
 }
 
 const MODULE_TILES: ModuleTile[] = [
-  { id: 'frontDesk', label: 'Bookings', Icon: CalendarCheck2, group: 'Operations' },
-  { id: 'rooms', label: 'Rooms', Icon: BedDouble, group: 'Operations' },
-  { id: 'housekeeping', label: 'Housekeeping', Icon: Sparkles, group: 'Operations' },
-  { id: 'pos', label: 'POS & F&B', Icon: UtensilsCrossed, group: 'Operations' },
+  {
+    id: 'frontDesk',
+    label: 'Front office',
+    Icon: CalendarCheck2,
+    group: 'Operations',
+    subs: [
+      { id: 'checkin', label: 'New reservation / Check-in' },
+      { id: 'reservations', label: 'Reservation list' },
+      { id: 'inhouse', label: 'In-house guests' },
+      { id: 'groups', label: 'Group bookings' },
+      { id: 'guests', label: 'Guest profiles' },
+      { id: 'selfservice', label: 'Guest self service' },
+      { id: 'services', label: 'Guest services' },
+      { id: 'noshow', label: 'No-show' },
+      { id: 'water', label: 'Water bottles' },
+      { id: 'cform', label: 'C-Form' },
+    ],
+  },
+  {
+    id: 'rooms',
+    label: 'Rooms',
+    Icon: BedDouble,
+    group: 'Operations',
+    subs: [
+      { id: 'rack', label: 'Room status' },
+      { id: 'categories', label: 'Categories & rate plan' },
+      { id: 'buildingFloor', label: 'Building & floor' },
+      { id: 'amenities', label: 'Amenities' },
+      { id: 'blocked', label: 'Blocked rooms' },
+      { id: 'packages', label: 'Meal plans & packages' },
+    ],
+  },
+  {
+    id: 'housekeeping',
+    label: 'Housekeeping',
+    Icon: Sparkles,
+    group: 'Operations',
+    subs: [
+      { id: 'cleaning', label: 'Cleaning queue' },
+      { id: 'water', label: 'Water bottles' },
+      { id: 'laundry', label: 'Laundry' },
+      { id: 'lostfound', label: 'Lost & found' },
+    ],
+  },
+  {
+    id: 'pos',
+    label: 'POS & F&B',
+    Icon: UtensilsCrossed,
+    group: 'Operations',
+    subs: [
+      { id: 'terminal', label: 'POS terminal' },
+      { id: 'advance_booking', label: 'Advance food' },
+      { id: 'kds', label: 'Kitchen KDS' },
+      { id: 'orders_current', label: 'Current orders' },
+      { id: 'orders_history', label: 'Order history' },
+      { id: 'tables', label: 'Tables' },
+      { id: 'catalog', label: 'Menu & catalog' },
+      { id: 'qr_menu', label: 'Digital QR menu' },
+      { id: 'reports', label: 'POS reports' },
+      { id: 'settings', label: 'POS settings' },
+    ],
+  },
+  { id: 'stayOverview', label: 'Stay map', Icon: CalendarDays, group: 'Operations' },
 
   { id: 'invoice', label: 'Invoices', Icon: ReceiptText, group: 'Billing & Finance' },
-  { id: 'finance', label: 'Finance', Icon: Wallet, group: 'Billing & Finance' },
+  {
+    id: 'finance',
+    label: 'Finance',
+    Icon: Wallet,
+    group: 'Billing & Finance',
+    subs: [
+      { id: 'overview', label: 'Overview & ledger' },
+      { id: 'expenses', label: 'Expenses' },
+      { id: 'petty', label: 'Petty cash' },
+      { id: 'cashbank', label: 'Cash & bank' },
+      { id: 'vouchers', label: 'Vouchers' },
+      { id: 'vendors', label: 'Vendor & owner payments' },
+      { id: 'closing', label: 'Shift closing' },
+      { id: 'pl', label: 'P&L & GST' },
+    ],
+  },
   { id: 'reports', label: 'Reports', Icon: FileBarChart2, group: 'Billing & Finance' },
-  { id: 'stayOverview', label: 'Stay map', Icon: CalendarDays, group: 'Billing & Finance' },
+  { id: 'membership', label: 'Membership', Icon: BadgeCheck, group: 'Billing & Finance' },
 
-  { id: 'inventory', label: 'Inventory', Icon: Boxes, group: 'Management & Channels', neutral: true },
-  { id: 'staff', label: 'Team & HRM', Icon: Users, group: 'Management & Channels', neutral: true },
+  {
+    id: 'inventory',
+    label: 'Inventory',
+    Icon: Boxes,
+    group: 'Management & Channels',
+    neutral: true,
+    subs: [
+      { id: 'stock', label: 'Stock' },
+      { id: 'po', label: 'Purchase orders' },
+      { id: 'vendors', label: 'Vendors' },
+    ],
+  },
+  {
+    id: 'staff',
+    label: 'Team & HRM',
+    Icon: Users,
+    group: 'Management & Channels',
+    neutral: true,
+    subs: [
+      { id: 'staff', label: 'Staff directory' },
+      { id: 'roles', label: 'Roles & RBAC' },
+      { id: 'attendance', label: 'Attendance' },
+      { id: 'salary', label: 'Payroll & salary' },
+      { id: 'roster', label: 'Shift roster' },
+      { id: 'leaves', label: 'Leaves' },
+    ],
+  },
   { id: 'userList', label: 'User logins', Icon: KeyRound, group: 'Management & Channels', neutral: true },
-  { id: 'profile', label: 'Settings', Icon: Settings, group: 'Management & Channels', neutral: true },
+  {
+    id: 'profile',
+    label: 'Settings',
+    Icon: Settings,
+    group: 'Management & Channels',
+    neutral: true,
+    subs: [
+      { id: 'profile_setup', label: 'Profile setup' },
+      { id: 'properties', label: 'Properties & plan' },
+      { id: 'tax', label: 'Tax setup' },
+      { id: 'payment_mode', label: 'Payment mode' },
+      { id: 'whatsapp', label: 'WhatsApp' },
+      { id: 'shift', label: 'Shift setup' },
+      { id: 'coupons', label: 'Coupons' },
+      { id: 'master', label: 'Master setup' },
+    ],
+  },
   { id: 'bookingEngine', label: 'Booking engine', Icon: Globe, group: 'Management & Channels', neutral: true },
-  { id: 'otaManager', label: 'Channel mgr', Icon: Globe2, group: 'Management & Channels', neutral: true },
+  {
+    id: 'otaManager',
+    label: 'Channel mgr',
+    Icon: Globe2,
+    group: 'Management & Channels',
+    neutral: true,
+    subs: [
+      { id: 'channels', label: 'Connected OTAs' },
+      { id: 'agents', label: 'Travel agents' },
+      { id: 'feed', label: 'OTA bookings' },
+    ],
+  },
   { id: 'notifications', label: 'Notifications', Icon: Bell, group: 'Management & Channels', neutral: true },
   { id: 'auditLogs', label: 'Audit logs', Icon: ShieldCheck, group: 'Management & Channels', neutral: true },
 ];
@@ -61,7 +190,7 @@ interface MoreModulesScreenProps {
   hotelLocation: string;
   recentModules: AdminModuleId[];
   badges?: Partial<Record<AdminModuleId, number>>;
-  onSelectModule: (mod: AdminModuleId) => void;
+  onSelectModule: (mod: AdminModuleId, sub?: string) => void;
   onOpenPropertySwitch: () => void;
   onLogout: () => void;
   /** Sends an account deletion request to DirectStay (Google Play requirement). */
@@ -82,7 +211,9 @@ export const MoreModulesScreen: React.FC<MoreModulesScreenProps> = ({
 
   const filtered = useMemo(() => {
     if (!q) return MODULE_TILES;
-    return MODULE_TILES.filter((t) => `${t.label} ${t.group}`.toLowerCase().includes(q));
+    return MODULE_TILES.filter((t) =>
+      `${t.label} ${t.group} ${(t.subs || []).map((s) => s.label).join(' ')}`.toLowerCase().includes(q)
+    );
   }, [q]);
 
   const recentItems = useMemo(() => {
@@ -189,6 +320,33 @@ export const MoreModulesScreen: React.FC<MoreModulesScreenProps> = ({
                 );
               })}
             </View>
+
+            {/* Sub-modules: every /admin sub-module opens directly */}
+            {items
+              .filter((m) => (m.subs || []).length > 0)
+              .map((mod) => {
+                const subs = (mod.subs || []).filter(
+                  (s) => !q || `${mod.label} ${s.label}`.toLowerCase().includes(q)
+                );
+                const shown = subs.length > 0 ? subs : mod.subs || [];
+                return (
+                  <View key={`${mod.id}-subs`} style={{ gap: 6 }}>
+                    <Text style={styles.subHead}>{mod.label}</Text>
+                    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
+                      {shown.map((sub) => (
+                        <TouchableOpacity
+                          key={sub.id}
+                          activeOpacity={0.8}
+                          onPress={() => onSelectModule(mod.id, sub.id)}
+                          style={styles.recentChip}
+                        >
+                          <Text style={styles.recentText}>{sub.label}</Text>
+                        </TouchableOpacity>
+                      ))}
+                    </ScrollView>
+                  </View>
+                );
+              })}
           </View>
         );
       })}
@@ -321,6 +479,12 @@ const styles = StyleSheet.create({
     borderRadius: RADII.card,
     padding: 14,
     gap: 12,
+  },
+  subHead: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: COLORS.textSecondary,
+    letterSpacing: 0.3,
   },
   secTitle: {
     fontSize: 14,

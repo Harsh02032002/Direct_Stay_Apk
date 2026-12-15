@@ -18,6 +18,7 @@ export type AdminModuleId =
   | 'auditLogs'
   | 'notifications'
   | 'profile'
+  | 'membership'
   | 'more';
 
 export type RoomStatus =

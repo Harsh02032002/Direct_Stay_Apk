@@ -190,20 +190,10 @@ export const FinanceGovernanceModulesScreen: React.FC<Props> = ({
       const validHrm = ['staff', 'roles', 'attendance', 'salary', 'roster', 'leaves'];
       if (validHrm.includes(initialSubTab)) setHrmTab(initialSubTab as any);
     } else if (moduleId === 'finance') {
-      const validFin = [
-        'overview',
-        'income',
-        'expenses',
-        'petty',
-        'cash_bank',
-        'vouchers',
-        'vendors',
-        'owners',
-        'reimbursements',
-        'closing',
-        'pl_gst',
-      ];
-      if (validFin.includes(initialSubTab)) setFinTab(initialSubTab as any);
+      const alias: Record<string, string> = { cash_bank: 'cashbank', pl_gst: 'pl' };
+      const fin = alias[initialSubTab] || initialSubTab;
+      const validFin = ['overview', 'expenses', 'petty', 'cashbank', 'vouchers', 'vendors', 'closing', 'pl'];
+      if (validFin.includes(fin)) setFinTab(fin as any);
     }
   }, [moduleId, initialSubTab, initialNavTick]);
   const [waTemplate, setWaTemplate] = useState(

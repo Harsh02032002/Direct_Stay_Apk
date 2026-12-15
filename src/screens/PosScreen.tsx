@@ -94,6 +94,9 @@ interface PosCartLine {
 
 interface PosScreenProps {
   roomServiceTarget?: PosRoomServiceTarget;
+  /** Opens a POS tab directly (from the More menu). */
+  initialSubTab?: string;
+  initialNavTick?: number;
 }
 
 const DEFAULT_TABLES: PosTable[] = [
@@ -113,7 +116,7 @@ const isOrderVoided = (o: PosOrder): boolean => {
   return st === 'cancelled' || st === 'voided' || ks === 'cancelled' || Boolean(o.voidedAt);
 };
 
-export const PosScreen: React.FC<PosScreenProps> = ({ roomServiceTarget }) => {
+export const PosScreen: React.FC<PosScreenProps> = ({ roomServiceTarget, initialSubTab, initialNavTick }) => {
   const {
     session,
     state,
@@ -145,6 +148,10 @@ export const PosScreen: React.FC<PosScreenProps> = ({ roomServiceTarget }) => {
   const configuredFnbGst = Number(hotelProfile?.foodGstRate ?? billSettings.foodGstRate ?? 5);
 
   const [activeTab, setActiveTab] = useState<PosSubTab>('terminal');
+  useEffect(() => {
+    const valid = ['terminal', 'advance_booking', 'kds', 'orders_current', 'orders_history', 'tables', 'catalog', 'qr_menu', 'reports', 'settings'];
+    if (initialSubTab && valid.includes(initialSubTab)) setActiveTab(initialSubTab as PosSubTab);
+  }, [initialSubTab, initialNavTick]);
 
   // Terminal State
   const [orderType, setOrderType] = useState<'Dine In' | 'Takeaway' | 'Room Service'>(

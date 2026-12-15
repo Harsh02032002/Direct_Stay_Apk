@@ -17,6 +17,7 @@ import { AdminLoginScreen } from './src/screens/AdminLoginScreen';
 import { DashboardScreen, PosRoomServiceTarget } from './src/screens/DashboardScreen';
 import { FrontDeskScreen, FrontSubMode, FrontDeskPrefill } from './src/screens/FrontDeskScreen';
 import { RoomsScreen } from './src/screens/RoomsScreen';
+import { MembershipScreen } from './src/screens/MembershipScreen';
 import { InvoicesScreen } from './src/screens/InvoicesScreen';
 import { PosScreen } from './src/screens/PosScreen';
 import { ReportsScreen } from './src/screens/ReportsScreen';
@@ -266,7 +267,7 @@ const AdminMobileShell: React.FC = () => {
             hotelLocation={hotelLocation}
             recentModules={recentModules}
             badges={moduleBadges}
-            onSelectModule={(m) => navigateModule(m)}
+            onSelectModule={(m, sub) => navigateModule(m, sub)}
             onOpenPropertySwitch={() => setPropertyModalOpen(true)}
             onLogout={logout}
             onRequestAccountDeletion={async () => {
@@ -299,7 +300,10 @@ const AdminMobileShell: React.FC = () => {
           <RoomsScreen initialSubTab={moduleSubTab} initialNavTick={moduleNavTick} />
         )}
         {activeModule === 'invoice' && <InvoicesScreen />}
-        {activeModule === 'pos' && <PosScreen roomServiceTarget={posTarget} />}
+        {activeModule === 'membership' && <MembershipScreen hotelLocation={hotelLocation} />}
+        {activeModule === 'pos' && (
+          <PosScreen roomServiceTarget={posTarget} initialSubTab={moduleSubTab} initialNavTick={moduleNavTick} />
+        )}
         {activeModule === 'reports' && (
           <ReportsScreen
             initialReportId={reportTarget}
@@ -310,7 +314,7 @@ const AdminMobileShell: React.FC = () => {
         {(activeModule === 'housekeeping' ||
           activeModule === 'inventory' ||
           activeModule === 'otaManager') && (
-          <ServiceStoreModulesScreen moduleId={activeModule} />
+          <ServiceStoreModulesScreen moduleId={activeModule} initialSubTab={moduleSubTab} initialNavTick={moduleNavTick} />
         )}
         {(activeModule === 'staff' ||
           activeModule === 'userList' ||

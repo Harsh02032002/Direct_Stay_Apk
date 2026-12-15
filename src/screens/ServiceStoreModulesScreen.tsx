@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   View,
   Text,
@@ -18,9 +18,12 @@ import { getTodayIst } from '../utils/reportingDates';
 
 interface Props {
   moduleId: 'housekeeping' | 'inventory' | 'otaManager';
+  /** Opens a sub-module directly (from the More menu). */
+  initialSubTab?: string;
+  initialNavTick?: number;
 }
 
-export const ServiceStoreModulesScreen: React.FC<Props> = ({ moduleId }) => {
+export const ServiceStoreModulesScreen: React.FC<Props> = ({ moduleId, initialSubTab, initialNavTick }) => {
   const {
     state,
     hotelProfile,
@@ -96,6 +99,17 @@ export const ServiceStoreModulesScreen: React.FC<Props> = ({ moduleId }) => {
 
   // OTA state
   const [otaTab, setOtaTab] = useState<'channels' | 'agents' | 'feed'>('channels');
+
+  useEffect(() => {
+    if (!initialSubTab) return;
+    if (moduleId === 'housekeeping' && ['cleaning', 'water', 'laundry', 'lostfound'].includes(initialSubTab)) {
+      setHkTab(initialSubTab as any);
+    } else if (moduleId === 'inventory' && ['stock', 'po', 'vendors'].includes(initialSubTab)) {
+      setInvTab(initialSubTab as any);
+    } else if (moduleId === 'otaManager' && ['channels', 'agents', 'feed'].includes(initialSubTab)) {
+      setOtaTab(initialSubTab as any);
+    }
+  }, [moduleId, initialSubTab, initialNavTick]);
   const [otaName, setOtaName] = useState('MakeMyTrip / Goibibo');
   const [otaComm, setOtaComm] = useState('15');
   const [agName, setAgName] = useState('');

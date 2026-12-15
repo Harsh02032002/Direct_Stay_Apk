@@ -562,7 +562,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
       {showExpiryWarning ? (
         <View style={styles.pad}>
           <TouchableOpacity
-            onPress={() => onNavigateModule('profile')}
+            onPress={() => onNavigateModule('membership')}
             style={styles.expiryBanner}
           >
             <Text style={styles.expiryText}>

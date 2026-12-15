@@ -57,14 +57,15 @@ interface TabDef {
 const ROLE_TABS: Record<AppRoleGroup, TabDef[]> = {
   admin: [
     { id: 'home', target: 'dashboard', label: 'Home', Icon: Home, matches: ['dashboard', 'stayOverview'] },
+    { id: 'bookings', target: 'frontDesk', label: 'Booking', Icon: Calendar, matches: ['frontDesk', 'invoice'] },
+    { id: 'pos', target: 'pos', label: 'POS', Icon: UtensilsCrossed, matches: ['pos'] },
     { id: 'reports', target: 'reports', label: 'Reports', Icon: BarChart2, matches: ['reports'] },
-    { id: 'team', target: 'staff', label: 'Team', Icon: Users, matches: ['staff', 'userList'] },
     {
       id: 'more',
       target: 'more',
       label: 'More',
       Icon: LayoutGrid,
-      matches: ['more', 'frontDesk', 'rooms', 'housekeeping', 'pos', 'invoice', 'finance', 'inventory', 'otaManager', 'bookingEngine', 'auditLogs', 'notifications', 'profile'],
+      matches: ['more', 'rooms', 'housekeeping', 'staff', 'userList', 'finance', 'inventory', 'otaManager', 'bookingEngine', 'auditLogs', 'notifications', 'profile', 'membership'],
     },
   ],
   front_office: [
