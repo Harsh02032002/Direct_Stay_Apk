@@ -1222,7 +1222,22 @@ export const ServiceStoreModulesScreen: React.FC<Props> = ({ moduleId, initialSu
                 <Text style={styles.primaryBtnText}>+ Save Purchase Order</Text>
               </TouchableOpacity>
 
-              {state.inventoryPurchases.map((po) => (
+              <DateFilterBar
+                activeFilter={dateFilter}
+                onChangeFilter={setDateFilter}
+                fromDate={fromDate}
+                toDate={toDate}
+                onChangeFromDate={setFromDate}
+                onChangeToDate={setToDate}
+                searchQuery={searchQuery}
+                onChangeSearch={setSearchQuery}
+                searchPlaceholder="Search supplier, item..."
+                embedded
+              />
+              {state.inventoryPurchases
+                .filter((po: any) => matchesQuickDateFilter(po.date || po.createdAt, dateFilter, fromDate, toDate))
+                .filter((po: any) => !searchQuery.trim() || `${po.supplier || po.supplierName || ''} ${po.itemName || po.item || ''}`.toLowerCase().includes(searchQuery.trim().toLowerCase()))
+                .map((po) => (
                 <View key={po.id} style={styles.rowItem}>
                   <View style={{ flex: 1 }}>
                     <Text style={styles.rowTitle}>
@@ -1419,10 +1434,27 @@ export const ServiceStoreModulesScreen: React.FC<Props> = ({ moduleId, initialSu
         {otaTab === 'feed' && (
           <View style={styles.card}>
             <Text style={styles.cardTitle}>OTA & Agency Booking Feed</Text>
+            <DateFilterBar
+              activeFilter={dateFilter}
+              onChangeFilter={setDateFilter}
+              fromDate={fromDate}
+              toDate={toDate}
+              onChangeFromDate={setFromDate}
+              onChangeToDate={setToDate}
+              searchQuery={searchQuery}
+              onChangeSearch={setSearchQuery}
+              searchPlaceholder="Search guest, OTA, room..."
+              embedded
+              showForward
+              showUpcoming
+              />
             {otaBookings.length === 0 ? (
               <Text style={styles.emptyText}>No external OTA bookings recorded yet.</Text>
             ) : (
-              otaBookings.map((b) => (
+              otaBookings
+                .filter((b) => matchesQuickDateFilter(b.checkInDate || b.bookingDate, dateFilter, fromDate, toDate))
+                .filter((b) => !searchQuery.trim() || `${b.guestName} ${b.bookingSource || ''} ${b.roomNumber || ''} ${b.mobile || ''}`.toLowerCase().includes(searchQuery.trim().toLowerCase()))
+                .map((b) => (
                 <View key={b.id} style={styles.rowItem}>
                   <View style={{ flex: 1 }}>
                     <Text style={styles.rowTitle}>

@@ -22,6 +22,7 @@ import { usePms } from '../context/PmsContext';
 import { COLORS } from '../theme/colors';
 import { AdminModuleId } from '../types/pms';
 import { SubTabStrip } from '../components/SubTabStrip';
+import { DateFilterBar, QuickDateFilter, matchesQuickDateFilter } from '../components/DateFilterBar';
 import { openWhatsAppSafe } from '../utils/iosPlatformHelpers';
 import type { FrontSubMode, FrontDeskPrefill } from './FrontDeskScreen';
 
@@ -56,6 +57,10 @@ export const StayAndBookingEngineScreen: React.FC<StayAndBookingEngineScreenProp
 }) => {
   const { state, hotelProfile, updateRoomStatusOrRate } = usePms();
   const [rangeDays, setRangeDays] = useState<7 | 14>(7);
+  const [dbFilter, setDbFilter] = useState<QuickDateFilter>('all');
+  const [dbFrom, setDbFrom] = useState('');
+  const [dbTo, setDbTo] = useState('');
+  const [dbQuery, setDbQuery] = useState('');
   const [startOffset, setStartOffset] = useState<number>(0);
   const [stayTab, setStayTab] = useState<'timeline' | 'forecast'>('timeline');
   const [beTab, setBeTab] = useState<'overview' | 'rooms' | 'bookings'>('overview');
@@ -577,10 +582,28 @@ export const StayAndBookingEngineScreen: React.FC<StayAndBookingEngineScreenProp
         {beTab === 'bookings' && (
           <View style={styles.card}>
             <Text style={styles.cardTitle}>Direct & Walk-In Bookings ({directBookings.length})</Text>
+            <DateFilterBar
+              activeFilter={dbFilter}
+              onChangeFilter={setDbFilter}
+              fromDate={dbFrom}
+              toDate={dbTo}
+              onChangeFromDate={setDbFrom}
+              onChangeToDate={setDbTo}
+              searchQuery={dbQuery}
+              onChangeSearch={setDbQuery}
+              searchPlaceholder="Search guest, mobile, room..."
+              showForward
+              showUpcoming
+              embedded
+            />
             {directBookings.length === 0 ? (
               <Text style={styles.emptyText}>No direct bookings recorded yet.</Text>
             ) : (
-              directBookings.slice(0, 25).map((b) => (
+              directBookings
+                .filter((b) => matchesQuickDateFilter(b.checkInDate || b.bookingDate, dbFilter, dbFrom, dbTo))
+                .filter((b) => !dbQuery.trim() || `${b.guestName} ${b.mobile || ''} ${b.roomNumber || ''}`.toLowerCase().includes(dbQuery.trim().toLowerCase()))
+                .slice(0, 50)
+                .map((b) => (
                 <View key={b.id} style={styles.catRow}>
                   <View style={{ flex: 1 }}>
                     <Text style={styles.catTitle}>

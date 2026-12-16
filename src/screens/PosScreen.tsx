@@ -11,6 +11,7 @@ import {
   Share,
   Image,
 } from 'react-native';
+import { DateFilterBar, QuickDateFilter, matchesQuickDateFilter } from '../components/DateFilterBar';
 import {
   UtensilsCrossed,
   ChefHat,
@@ -211,7 +212,12 @@ export const PosScreen: React.FC<PosScreenProps> = ({ roomServiceTarget, initial
 
   // History Filters
   const [historySearch, setHistorySearch] = useState('');
-  const [historyDateFilter, setHistoryDateFilter] = useState<'today' | 'yesterday' | '7d' | 'all'>('all');
+  const [historyDateFilter, setHistoryDateFilter] = useState<QuickDateFilter>('all');
+  const [historyFrom, setHistoryFrom] = useState('');
+  const [historyTo, setHistoryTo] = useState('');
+  const [advDateFilter, setAdvDateFilter] = useState<QuickDateFilter>('all');
+  const [advFrom, setAdvFrom] = useState('');
+  const [advTo, setAdvTo] = useState('');
   const [historyModeFilter, setHistoryModeFilter] = useState<'All' | 'Dine In' | 'Takeaway' | 'Room Service' | 'Voided'>('All');
 
   // Tables Manager State
@@ -260,7 +266,9 @@ export const PosScreen: React.FC<PosScreenProps> = ({ roomServiceTarget, initial
   const [qrLabel, setQrLabel] = useState('');
 
   // POS Reports Range
-  const [reportRange, setReportRange] = useState<'today' | '7d' | 'month' | 'all'>('all');
+  const [reportRange, setReportRange] = useState<QuickDateFilter>('all');
+  const [reportFrom, setReportFrom] = useState('');
+  const [reportTo, setReportTo] = useState('');
 
   // Settings form state
   const [outletNameDraft, setOutletNameDraft] = useState(outletName);
@@ -967,9 +975,7 @@ export const PosScreen: React.FC<PosScreenProps> = ({ roomServiceTarget, initial
         if (voided || o.orderType !== historyModeFilter) return false;
       }
       const d = normalizeDateYmd(o.date || o.dateTime || o.createdAt);
-      if (historyDateFilter === 'today' && d !== todayIst) return false;
-      if (historyDateFilter === 'yesterday' && d !== yest) return false;
-      if (historyDateFilter === '7d' && !isDateWithinRange(d, weekAgo, todayIst)) return false;
+      if (!matchesQuickDateFilter(d, historyDateFilter, historyFrom, historyTo)) return false;
       if (q) {
         const itemsText = (o.items || []).map((it) => resolveOrderItemName(it)).join(' ');
         const hay = `${o.orderNumber || o.id} ${o.guestName || ''} ${o.roomNumber || ''} ${o.tableNumber || ''} ${itemsText}`.toLowerCase();
@@ -977,7 +983,7 @@ export const PosScreen: React.FC<PosScreenProps> = ({ roomServiceTarget, initial
       }
       return true;
     });
-  }, [state.posOrders, historySearch, historyDateFilter, historyModeFilter, todayIst]);
+  }, [state.posOrders, historySearch, historyDateFilter, historyFrom, historyTo, historyModeFilter, todayIst]);
 
   // ---------------- TABLES MANAGER ----------------
   const handleSaveTable = async () => {
@@ -1173,19 +1179,10 @@ export const PosScreen: React.FC<PosScreenProps> = ({ roomServiceTarget, initial
 
   // ---------------- POS REPORTS ANALYTICS (EXACT /admin PARITY) ----------------
   const posAnalytics = useMemo(() => {
-    const startBound =
-      reportRange === 'today'
-        ? todayIst
-        : reportRange === '7d'
-        ? addDaysIst(todayIst, -6)
-        : reportRange === 'month'
-        ? `${todayIst.slice(0, 7)}-01`
-        : '2020-01-01';
-
     const inRange = state.posOrders.filter((o) => {
       if (o.isHeld) return false;
       const d = normalizeDateYmd(o.date || o.dateTime || o.createdAt);
-      return reportRange === 'all' || isDateWithinRange(d, startBound, todayIst);
+      return matchesQuickDateFilter(d, reportRange, reportFrom, reportTo);
     });
 
     const active = inRange.filter((o) => !isOrderVoided(o));
@@ -1260,7 +1257,7 @@ export const PosScreen: React.FC<PosScreenProps> = ({ roomServiceTarget, initial
       readyKot: active.filter((o) => o.kotStatus === 'Ready').length,
       servedKot: active.filter((o) => o.kotStatus === 'Served' || o.status === 'Completed').length,
     };
-  }, [state.posOrders, state.posItems, reportRange, todayIst]);
+  }, [state.posOrders, state.posItems, reportRange, reportFrom, reportTo, todayIst]);
 
   // Digital Menu QR URL
   const hotelIdStr = session?.hotelId || hotelProfile?.id || 'hotel';
@@ -2126,10 +2123,21 @@ export const PosScreen: React.FC<PosScreenProps> = ({ roomServiceTarget, initial
                   </Text>
                 </TouchableOpacity>
               </View>
-              {(state.posAdvanceBookings || []).length === 0 ? (
+              <DateFilterBar
+                activeFilter={advDateFilter}
+                onChangeFilter={setAdvDateFilter}
+                fromDate={advFrom}
+                toDate={advTo}
+                onChangeFromDate={setAdvFrom}
+                onChangeToDate={setAdvTo}
+                embedded
+                showForward
+                showUpcoming
+              />
+              {(state.posAdvanceBookings || []).filter((adv: any) => matchesQuickDateFilter(adv.eventDate, advDateFilter, advFrom, advTo)).length === 0 ? (
                 <Text style={styles.emptyText}>No advance food bookings recorded yet.</Text>
               ) : (
-                (state.posAdvanceBookings || []).map((adv: any) => (
+                (state.posAdvanceBookings || []).filter((adv: any) => matchesQuickDateFilter(adv.eventDate, advDateFilter, advFrom, advTo)).map((adv: any) => (
                   <View key={adv.id} style={styles.orderCard}>
                     <View style={styles.rowBetween}>
                       <Text style={styles.orderTitle}>
@@ -2373,33 +2381,15 @@ export const PosScreen: React.FC<PosScreenProps> = ({ roomServiceTarget, initial
                 style={styles.searchInput}
               />
             </View>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-              <View style={styles.rowGap6}>
-                {(
-                  [
-                    { id: 'all', label: 'All Dates' },
-                    { id: 'today', label: 'Today' },
-                    { id: 'yesterday', label: 'Yesterday' },
-                    { id: '7d', label: 'Last 7 Days' },
-                  ] as const
-                ).map((d) => (
-                  <TouchableOpacity
-                    key={d.id}
-                    onPress={() => setHistoryDateFilter(d.id)}
-                    style={[styles.filterChip, historyDateFilter === d.id && styles.filterChipActive]}
-                  >
-                    <Text
-                      style={[
-                        styles.filterChipText,
-                        historyDateFilter === d.id && styles.filterChipTextActive,
-                      ]}
-                    >
-                      {d.label}
-                    </Text>
-                  </TouchableOpacity>
-                ))}
-              </View>
-            </ScrollView>
+            <DateFilterBar
+              activeFilter={historyDateFilter}
+              onChangeFilter={setHistoryDateFilter}
+              fromDate={historyFrom}
+              toDate={historyTo}
+              onChangeFromDate={setHistoryFrom}
+              onChangeToDate={setHistoryTo}
+                embedded
+            />
             <ScrollView horizontal showsHorizontalScrollIndicator={false}>
               <View style={styles.rowGap6}>
                 {(['All', 'Dine In', 'Takeaway', 'Room Service', 'Voided'] as const).map((m) => (
@@ -2966,31 +2956,15 @@ export const PosScreen: React.FC<PosScreenProps> = ({ roomServiceTarget, initial
                   <Text style={styles.cardTitle}>F&B Sales & Audit Summary</Text>
                 </View>
               </View>
-              <View style={styles.rowGap6}>
-                {(
-                  [
-                    { id: 'today', label: 'Today' },
-                    { id: '7d', label: 'Last 7 Days' },
-                    { id: 'month', label: 'This Month' },
-                    { id: 'all', label: 'All Time' },
-                  ] as const
-                ).map((r) => (
-                  <TouchableOpacity
-                    key={r.id}
-                    onPress={() => setReportRange(r.id)}
-                    style={[styles.filterChip, reportRange === r.id && styles.filterChipActive]}
-                  >
-                    <Text
-                      style={[
-                        styles.filterChipText,
-                        reportRange === r.id && styles.filterChipTextActive,
-                      ]}
-                    >
-                      {r.label}
-                    </Text>
-                  </TouchableOpacity>
-                ))}
-              </View>
+              <DateFilterBar
+                activeFilter={reportRange}
+                onChangeFilter={setReportRange}
+                fromDate={reportFrom}
+                toDate={reportTo}
+                onChangeFromDate={setReportFrom}
+                onChangeToDate={setReportTo}
+                embedded
+              />
 
               {/* 6 KPI Cards */}
               <View style={styles.kpiGrid}>

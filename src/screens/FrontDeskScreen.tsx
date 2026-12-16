@@ -82,12 +82,14 @@ import {
 import { toast } from '../utils/toast';
 import { findGuestIdFromProfileApi, resolveMediaUri, saveGuestIdToProfileApi } from '../api/directStayApi';
 import { EditCheckoutSheet, EditCheckoutTarget } from '../components/EditCheckoutSheet';
+import { BoardActions, BoardItem, BoardTab, GuestBoard } from '../components/GuestBoard';
 import { excludeSettledFoodOrders } from '../utils/settledFood';
 import { PaymentModeDetailsCard, getPaymentChoices } from '../components/PaymentModeDetailsCard';
 
 import { addDaysIst, getTodayIst, getTomorrowIst } from '../utils/reportingDates';
 
 export type FrontSubMode =
+  | 'board'
   | 'advance'
   | 'reservations'
   | 'checkin'
@@ -112,6 +114,8 @@ export interface FrontDeskPrefill {
   email?: string;
   /** Opens the checkout window for this stay straight away (from the Dashboard room sheet). */
   checkoutBookingId?: string;
+  /** Opens the Guests board on this tab (from the Home activity rows). */
+  boardTab?: BoardTab;
   nonce?: number;
 }
 
@@ -150,7 +154,7 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
     balanceDue: number;
   } | null>(null);
   const normalizeSubMode = (m?: FrontSubMode): FrontSubMode =>
-    m === 'advance' ? 'checkin' : m || 'checkin';
+    m === 'advance' ? 'checkin' : m || 'board';
   const [subMode, setSubMode] = useState<FrontSubMode>(normalizeSubMode(initialSubMode));
 
   useEffect(() => {
@@ -1221,12 +1225,223 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
       state.invoices.some((i) => i.bookingId === linkedBookingId && !i.isSeparateInvoice)
   );
 
+  // ── Guests board (Arrivals / In-house / Departures / Dues / Checked-out) ──
+  const findStayInvoice = (b: Booking, chk?: GuestCheckIn) =>
+    state.invoices.find(
+      (i) =>
+        !i.isSeparateInvoice &&
+        i.invoiceStatus !== 'Superseded' &&
+        i.invoiceType !== 'Credit Note' &&
+        (i.bookingId === b.id || (chk && i.checkInId === chk.id))
+    );
+  const paymentsOf = (b: Booking, chk?: GuestCheckIn, inv?: any) => {
+    const raw: any[] =
+      (Array.isArray((chk as any)?.payments) && (chk as any).payments.length
+        ? (chk as any).payments
+        : Array.isArray(inv?.paymentHistory) && inv.paymentHistory.length
+        ? inv.paymentHistory
+        : Array.isArray((b as any).payments)
+        ? (b as any).payments
+        : []) || [];
+    return raw
+      .map((p) => ({
+        amount: Number(p?.amount || 0),
+        method: String(p?.paymentMethod || p?.method || p?.mode || ''),
+        date: String(p?.dateTime || p?.date || p?.paidAt || ''),
+        note: String(p?.paymentType || p?.referenceId || p?.reference || p?.notes || ''),
+      }))
+      .filter((p) => p.amount > 0);
+  };
+  const boardItems: BoardItem[] = subMode !== 'board' ? [] : (() => {
+    const out: BoardItem[] = [];
+    pendingAdvanceList.forEach((b) => {
+      const total = Number((b as any).totalPayable ?? b.bookingAmount ?? (b as any).totalAmount ?? 0);
+      const paid = Number(b.amountPaid ?? (b as any).advanceAmount ?? 0);
+      out.push({
+        key: `a-${b.id}`,
+        kind: 'arrival',
+        booking: b,
+        bill: {
+          total, paid, balance: Math.max(0, r2(total - paid)), room: total, food: 0, laundry: 0,
+          water: 0, other: 0, discount: Number((b as any).discount || 0), gst: Number((b as any).gstAmount || 0), gstLabel: 'GST',
+        },
+        payments: paymentsOf(b),
+        hasFoodBill: false,
+      });
+    });
+    activeInHouseList.forEach((b) => {
+      const chk = state.checkins.find((c) => c.bookingId === b.id || c.id === b.id);
+      const live = buildStayBill({
+        booking: b,
+        checkin: chk,
+        posOrders: excludeSettledFoodOrders(
+          state.posOrders,
+          state.invoices,
+          [b.id, chk?.id, chk?.bookingId],
+          String(b.roomNumber || '').split(',').map((x) => x.trim())
+        ),
+        laundryOrders: state.laundryOrders,
+        waterBottles: state.waterBottles,
+        rooms: state.rooms,
+        settings: billSettings,
+      });
+      const L = live.bill.legacy;
+      out.push({
+        key: `i-${b.id}`,
+        kind: 'inhouse',
+        booking: b,
+        checkin: chk,
+        bill: {
+          total: live.bill.grandTotal,
+          paid: live.bill.receipts,
+          balance: live.bill.balance,
+          room: L.roomCharges + L.extraBedCharges + L.extraPersonCharges + L.earlyCheckInCharges + L.lateCheckOutCharges,
+          food: L.foodCharges,
+          laundry: L.laundryCharges,
+          water: L.waterCharges,
+          other: L.serviceCharges + L.fineCharges + L.otherCharges,
+          discount: live.bill.discount,
+          gst: live.bill.totalTax,
+          gstLabel: live.bill.isGstInvoice ? `GST ${live.bill.headlineGstRate}%` : 'GST (not charged)',
+        },
+        payments: paymentsOf(b, chk),
+        hasFoodBill: L.foodCharges > 0,
+      });
+    });
+    const cutoff = addDaysIst(todayStr, -60);
+    stayRecords
+      .filter((b) => b.isCompleted || b.status === 'Checked Out')
+      .forEach((b) => {
+        const chk = state.checkins.find((c) => c.bookingId === b.id || c.id === b.id);
+        const coOn = String(chk?.checkedOutDateTime || b.checkOutDate || '').slice(0, 10);
+        if (coOn && coOn < cutoff) return;
+        const inv: any = findStayInvoice(b, chk);
+        const total = Number(inv?.finalAmount ?? (b as any).totalPayable ?? b.bookingAmount ?? 0);
+        const paid = Number(inv?.advancePaid ?? inv?.paidAmount ?? b.amountPaid ?? 0);
+        const coTs = chk?.checkedOutDateTime ? new Date(chk.checkedOutDateTime).getTime() : NaN;
+        const canUndo = Number.isNaN(coTs) || Date.now() - coTs < 24 * 3600000;
+        const foodHtml = renderStayFoodBillHtml({
+          posOrders: state.posOrders,
+          stayIds: [b.id, chk?.id, chk?.bookingId, inv?.bookingId],
+          roomNumber: b.roomNumber,
+          checkInDate: b.checkInDate,
+          checkOutDate: b.checkOutDate,
+          guestName: b.guestName,
+          billNumber: inv?.invoiceNumber,
+          hotel: hotelProfile,
+        });
+        out.push({
+          key: `c-${b.id}`,
+          kind: 'checkedout',
+          booking: b,
+          checkin: chk,
+          invoiceId: inv?.id,
+          invoiceNumber: inv?.invoiceNumber,
+          checkedOutOn: coOn,
+          bill: {
+            total, paid, balance: Math.max(0, r2(total - paid)),
+            room: Number(inv?.roomCharges || 0), food: Number(inv?.foodCharges || 0),
+            laundry: Number(inv?.laundryCharges || 0), water: Number(inv?.waterCharges || 0),
+            other: Number(inv?.otherCharges || 0) + Number(inv?.serviceCharges || 0),
+            discount: Number(inv?.discount || 0), gst: Number(inv?.gst ?? inv?.taxAmount ?? 0),
+            gstLabel: inv?.isWithoutGst ? 'GST (not charged)' : `GST${inv?.gstRate ? ` ${inv.gstRate}%` : ''}`,
+          },
+          payments: paymentsOf(b, chk, inv),
+          hasFoodBill: Boolean(foodHtml),
+          canUndo,
+        });
+      });
+    return out;
+  })();
+
+  const boardActions: BoardActions = {
+    onCheckIn: (b) => {
+      setEditingReservationId('');
+      loadAdvanceBookingIntoCheckIn(b);
+      setFormStep(1);
+    },
+    onEditReservation: (b) => {
+      loadAdvanceBookingIntoCheckIn(b);
+      setLinkedBookingId('');
+      setEditingReservationId(b.id);
+      setFormStep(1);
+    },
+    onCancelReservation: (b) => setStatusConfirmTarget(b),
+    onSettle: (it) =>
+      setSettleTarget({
+        bookingId: it.booking.id,
+        guestName: it.booking.guestName || it.booking.customerName || 'Guest',
+        guestMobile: it.booking.mobile,
+        roomNumber: it.booking.roomNumber,
+        balanceDue: it.bill.balance,
+      }),
+    onCheckout: (b) => openCheckoutModal(b),
+    onEditStay: (b) => {
+      setEditingReservationId('');
+      loadAdvanceBookingIntoCheckIn(b);
+    },
+    onPrintGrc: (it) => handlePrintGrc(it.booking, it.checkin || null),
+    onExtend: (b) => {
+      setExtendOutDate(addDaysIst(b.checkOutDate || todayStr, 1));
+      setExtendTarget(b);
+    },
+    onTransfer: (b) => {
+      const freeRm = state.rooms.find(
+        (r) => (r.status === 'Available' || r.status === 'Clean') && r.number !== b.roomNumber
+      );
+      setTransferRoomNo(freeRm?.number || '');
+      setTransferTarget(b);
+    },
+    onWater: (b) => {
+      setSubMode('water');
+      openWaterModalForStay(b);
+    },
+    onEditCheckout: (it) =>
+      setEditCoTarget({
+        booking: it.booking,
+        checkin: it.checkin,
+        invoice: state.invoices.find((i) => i.id === it.invoiceId),
+        roomFallbackRate: Number(
+          state.rooms.find((r) => String(r.number) === String(it.booking.roomNumber))?.rate || 0
+        ),
+      }),
+    onFoodBill: (it) => {
+      const html = renderStayFoodBillHtml({
+        posOrders: state.posOrders,
+        stayIds: [it.booking.id, it.checkin?.id, it.checkin?.bookingId],
+        roomNumber: it.booking.roomNumber,
+        checkInDate: it.booking.checkInDate,
+        checkOutDate: it.booking.checkOutDate,
+        guestName: it.booking.guestName,
+        billNumber: it.invoiceNumber,
+        hotel: hotelProfile,
+      });
+      if (html) void mobilePrint.viewPdfFromHtml(html, `Food Bill ${it.invoiceNumber || ''}`);
+    },
+    onUndoCheckout: (it) =>
+      setUndoConfirmTarget({
+        id: it.invoiceId || it.booking.id,
+        guestName: it.booking.guestName || 'Guest',
+        roomNumber: it.booking.roomNumber || '-',
+        invoiceNumber: it.invoiceNumber,
+      }),
+    onNew: () => {
+      resetForm();
+      const td = getTodayIst();
+      setCheckInDate(td);
+      setCheckOutDate(addDaysIst(td, 1));
+      setFormStep(1);
+      setSubMode('checkin');
+    },
+  };
+
   return (
     <View style={styles.root}>
       <SubTabStrip
         activeId={subMode}
         onSelect={(id) => setSubMode(id as FrontSubMode)}
         tabs={[
+          { id: 'board', label: 'Guests', Icon: Users },
           { id: 'checkin', label: 'Check-In / Booking', Icon: LogIn },
           {
             id: 'reservations',
@@ -1287,6 +1502,7 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
         subMode === 'groups' ||
         subMode === 'noshow' ||
         subMode === 'water' ||
+        subMode === 'selfservice' ||
         subMode === 'cform') && (
         <DateFilterBar
           activeFilter={dateFilter}
@@ -1297,11 +1513,20 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
           onChangeToDate={setToDate}
           searchQuery={searchQuery}
           onChangeSearch={setSearchQuery}
-          showUpcoming={subMode === 'reservations'}
+          showUpcoming={subMode === 'reservations' || subMode === 'selfservice'}
+          showForward={subMode === 'reservations' || subMode === 'selfservice'}
           searchPlaceholder="Search guest name, mobile, room..."
         />
       )}
 
+      {subMode === 'board' ? (
+        <GuestBoard
+          items={boardItems}
+          actions={boardActions}
+          initialTab={prefillBooking?.boardTab}
+          tabNonce={prefillBooking?.nonce}
+        />
+      ) : (
       <ScrollView
         contentContainerStyle={styles.scroll}
         keyboardShouldPersistTaps="handled"
@@ -3984,6 +4209,11 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
             );
           const selfBookings = state.bookings
             .filter((b) => isSelfBooked(b))
+            .filter((b) => matchesQuickDateFilter(b.checkInDate || b.bookingDate, dateFilter, fromDate, toDate))
+            .filter((b) =>
+              !searchQuery.trim() ||
+              `${b.guestName} ${b.mobile || ''} ${b.roomNumber || ''} ${b.id}`.toLowerCase().includes(searchQuery.trim().toLowerCase())
+            )
             .sort((a, b) =>
               String(b.bookingDate || b.checkInDate || '').localeCompare(String(a.bookingDate || a.checkInDate || ''))
             );
@@ -4150,6 +4380,7 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
           );
         })()}
       </ScrollView>
+      )}
 
       {/* Water Bottle Calculation Modal (Quick Launch from In-House Card) */}
       <Modal visible={waterModalOpen} transparent animationType="slide">

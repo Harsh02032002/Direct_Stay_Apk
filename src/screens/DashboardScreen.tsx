@@ -292,6 +292,28 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
   ).length;
 
   const pendingDueItems = hubSummary?.billingSummary?.allDatesPendingDueItems || [];
+  // Late arrivals (booked for an earlier date, not checked in) and overdue departures,
+  // so the Home rows match the Guests board's "Today" view.
+  const lateArrivals = state.bookings.filter((b) => {
+    const st = String(b.status || '').toLowerCase();
+    if (b.isCheckedIn || b.isCompleted || st.includes('cancel') || st.includes('checked out') || st.includes('no show') || st.includes('no-show')) return false;
+    const ci = String(b.checkInDate || '').slice(0, 10);
+    return Boolean(ci) && ci < todayIst;
+  }).length;
+  const overdueIds = new Set<string>();
+  state.bookings.forEach((b) => {
+    const st = String(b.status || '').toLowerCase();
+    if (!b.isCheckedIn || b.isCompleted || st.includes('checked out')) return;
+    const co = String(b.checkOutDate || '').slice(0, 10);
+    if (co && co < todayIst) overdueIds.add(String(b.id));
+  });
+  state.checkins.forEach((c: any) => {
+    const st = String(c.status || '').toLowerCase();
+    if (c.checkedOutDateTime || c.isCompleted || st.includes('checked out') || st.includes('cancel')) return;
+    const co = String(c.checkOutDate || '').slice(0, 10);
+    if (co && co < todayIst) overdueIds.add(String(c.bookingId || c.id));
+  });
+  const overdueDepartures = overdueIds.size;
   // Every module's summary as a swipeable card; each card opens its module.
   const kpiItems: KpiCardItem[] = [
     {
@@ -316,7 +338,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
       value: String(metrics.inHouseRoomsCount).padStart(2, '0'),
       sub: 'Rooms occupied now',
       tone: 'gold',
-      onPress: () => onNavigateModule('frontDesk', 'inhouse'),
+      onPress: () => onNavigateModule('frontDesk', 'board', { boardTab: 'inhouse', nonce: Date.now() }),
     },
     {
       id: 'arr',
@@ -324,7 +346,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
       value: String(metrics.arrivalsTodayCount).padStart(2, '0'),
       sub: `${metrics.arrivalsCheckedInCount} already checked in`,
       tone: 'success',
-      onPress: () => onNavigateModule('frontDesk', 'reservations'),
+      onPress: () => onNavigateModule('frontDesk', 'board', { boardTab: 'arrivals', nonce: Date.now() }),
     },
     {
       id: 'dep',
@@ -332,7 +354,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
       value: String(metrics.departuresTodayCount).padStart(2, '0'),
       sub: `${departuresPending} pending out`,
       tone: departuresPending > 0 ? 'gold' : 'neutral',
-      onPress: () => onNavigateModule('frontDesk', 'inhouse'),
+      onPress: () => onNavigateModule('frontDesk', 'board', { boardTab: 'departures', nonce: Date.now() }),
     },
     {
       id: 'resv',
@@ -721,6 +743,67 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
             </View>
           </View>
         </TouchableOpacity>
+      </View>
+
+      {/* Today's activity: one row per front-desk list, tap opens the Guests board on that tab */}
+      <View style={styles.pad}>
+        <View style={styles.card}>
+          <View style={styles.cardHdr}>
+            <Text style={styles.secTitle}>Today's activity</Text>
+            <TouchableOpacity onPress={() => onNavigateModule('frontDesk', 'board', { boardTab: 'arrivals', nonce: Date.now() })}>
+              <Text style={styles.secLink}>All guests</Text>
+            </TouchableOpacity>
+          </View>
+          {[
+            {
+              key: 'arr',
+              label: 'Arrivals',
+              count: metrics.arrivalsTodayCount,
+              sub: `${metrics.arrivalsCheckedInCount} arrived · ${Math.max(0, metrics.arrivalsTodayCount - metrics.arrivalsCheckedInCount)} to come${lateArrivals ? ` · ${lateArrivals} late` : ''}`,
+              color: COLORS.emerald,
+              onPress: () => onNavigateModule('frontDesk', 'board', { boardTab: 'arrivals', nonce: Date.now() }),
+            },
+            {
+              key: 'dep',
+              label: 'Departures',
+              count: metrics.departuresTodayCount,
+              sub: `${metrics.departuresCompletedCount} checked out · ${departuresPending} pending${overdueDepartures ? ` · ${overdueDepartures} overdue` : ''}`,
+              color: COLORS.amber,
+              onPress: () => onNavigateModule('frontDesk', 'board', { boardTab: 'departures', nonce: Date.now() }),
+            },
+            {
+              key: 'inh',
+              label: 'In-house',
+              count: metrics.inHouseRoomsCount,
+              sub: `${metrics.occupancyPct}% occupancy`,
+              color: COLORS.blue,
+              onPress: () => onNavigateModule('frontDesk', 'board', { boardTab: 'inhouse', nonce: Date.now() }),
+            },
+            {
+              key: 'due',
+              label: 'Pending settlement',
+              count: pendingDueItems.length,
+              sub: serverPendingDue > 0 ? `${formatInr(serverPendingDue)} to collect` : 'Nothing pending',
+              color: serverPendingDue > 0 ? COLORS.rose : COLORS.neutral,
+              onPress: () => setPendingSheetOpen(true),
+            },
+          ].map((r, i) => (
+            <TouchableOpacity
+              key={r.key}
+              onPress={r.onPress}
+              activeOpacity={0.8}
+              style={[styles.actRow, i === 0 && { borderTopWidth: 0 }]}
+            >
+              <View style={[styles.actDot, { backgroundColor: r.color }]} />
+              <Text style={styles.actCount}>{r.count}</Text>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.actLabel}>{r.label}</Text>
+                <Text style={styles.actSub} numberOfLines={1}>{r.sub}</Text>
+              </View>
+              <Text style={styles.actChevron}>›</Text>
+            </TouchableOpacity>
+          ))}
+        </View>
       </View>
 
       {/* Promotional banners from DirectStay (SuperAdmin) */}
@@ -1392,6 +1475,19 @@ const styles = StyleSheet.create({
     paddingBottom: 24,
     gap: 12,
   },
+  actRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingVertical: 11,
+    borderTopWidth: 1,
+    borderTopColor: COLORS.borderLight,
+  },
+  actDot: { width: 8, height: 8, borderRadius: 4 },
+  actCount: { minWidth: 34, fontSize: 22, fontWeight: '900', color: COLORS.textPrimary },
+  actLabel: { fontSize: 13.5, fontWeight: '800', color: COLORS.textPrimary },
+  actSub: { fontSize: 11.5, color: COLORS.textSecondary, marginTop: 1 },
+  actChevron: { fontSize: 22, color: COLORS.goldDark, fontWeight: '700' },
   pad: {
     paddingHorizontal: 16,
   },

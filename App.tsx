@@ -86,7 +86,7 @@ const AdminMobileShell: React.FC = () => {
     'reports',
     'pos',
   ]);
-  const [frontSubMode, setFrontSubMode] = useState<FrontSubMode>('checkin');
+  const [frontSubMode, setFrontSubMode] = useState<FrontSubMode>('board');
   const [frontPrefill, setFrontPrefill] = useState<FrontDeskPrefill | undefined>(undefined);
   const [frontNavTick, setFrontNavTick] = useState(0);
   const [moduleSubTab, setModuleSubTab] = useState<string | undefined>(undefined);
@@ -334,7 +334,7 @@ const AdminMobileShell: React.FC = () => {
       <BottomTabBar
         activeModule={activeModule}
         roleGroup={roleGroup}
-        onSelectModule={(m) => navigateModule(m)}
+        onSelectModule={(m) => navigateModule(m, m === 'frontDesk' ? 'board' : undefined)}
         badges={moduleBadges}
         dirtyCount={dirtyRoomsCount}
         unpaidCount={unpaidInvoicesCount}

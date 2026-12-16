@@ -5,7 +5,7 @@ import { COLORS, RADII } from '../theme/colors';
 import { addDaysIst, getTodayIst } from '../utils/reportingDates';
 import { CustomDateRangeModal } from './CustomDateRangeModal';
 
-export type QuickDateFilter = 'all' | 'today' | 'yesterday' | '7days' | 'upcoming' | 'month' | 'custom';
+export type QuickDateFilter = 'all' | 'today' | 'tomorrow' | 'next7' | 'yesterday' | '7days' | 'upcoming' | 'month' | 'custom';
 
 interface DateFilterBarProps {
   activeFilter: QuickDateFilter;
@@ -18,6 +18,14 @@ interface DateFilterBarProps {
   onChangeSearch?: (q: string) => void;
   searchPlaceholder?: string;
   showUpcoming?: boolean;
+  /** Adds Tomorrow and Next 7 days chips (arrivals / departures). */
+  showForward?: boolean;
+  /** Hides the All chip (e.g. a board that always works on a date). */
+  hideAll?: boolean;
+  /** Inside a card: no side padding / background. */
+  embedded?: boolean;
+  /** Only the search box, no date chips. */
+  searchOnly?: boolean;
 }
 
 function toLocalIsoDate(dt: Date): string {
@@ -57,6 +65,8 @@ export function matchesQuickDateFilter(
   const weekStartStr = addDaysIst(todayStr, -6);
 
   if (filter === 'today') return clean === todayStr;
+  if (filter === 'tomorrow') return clean === addDaysIst(todayStr, 1);
+  if (filter === 'next7') return clean >= todayStr && clean <= addDaysIst(todayStr, 6);
   if (filter === 'yesterday') return clean === yesterdayStr;
   if (filter === '7days') return clean >= weekStartStr && clean <= todayStr;
   if (filter === 'upcoming') return clean >= todayStr;
@@ -82,14 +92,24 @@ export const DateFilterBar: React.FC<DateFilterBarProps> = ({
   onChangeSearch,
   searchPlaceholder = 'Search guest, room, ID...',
   showUpcoming = false,
+  showForward = false,
+  hideAll = false,
+  embedded = false,
+  searchOnly = false,
 }) => {
   const [calendarOpen, setCalendarOpen] = useState(false);
   const supportsCustomRange = Boolean(onChangeFromDate || onChangeToDate);
   const todayStr = getTodayIst();
 
   const options: Array<{ id: QuickDateFilter; label: string }> = [
-    { id: 'all', label: 'All' },
+    ...(hideAll ? [] : [{ id: 'all' as QuickDateFilter, label: 'All' }]),
     { id: 'today', label: 'Today' },
+    ...(showForward
+      ? [
+          { id: 'tomorrow' as QuickDateFilter, label: 'Tomorrow' },
+          { id: 'next7' as QuickDateFilter, label: 'Next 7 days' },
+        ]
+      : []),
     { id: 'yesterday', label: 'Yesterday' },
     { id: '7days', label: '7 days' },
     ...(showUpcoming ? [{ id: 'upcoming' as QuickDateFilter, label: 'Upcoming' }] : []),
@@ -110,7 +130,7 @@ export const DateFilterBar: React.FC<DateFilterBarProps> = ({
   ];
 
   return (
-    <View style={styles.wrap}>
+    <View style={[styles.wrap, embedded && { paddingHorizontal: 0, backgroundColor: 'transparent', paddingTop: 4 }]}>
       {onChangeSearch ? (
         <View style={styles.searchBox}>
           <Search size={15} color={COLORS.textSecondary} />
@@ -129,6 +149,7 @@ export const DateFilterBar: React.FC<DateFilterBarProps> = ({
         </View>
       ) : null}
 
+      {searchOnly ? null : (
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
@@ -161,6 +182,7 @@ export const DateFilterBar: React.FC<DateFilterBarProps> = ({
           );
         })}
       </ScrollView>
+      )}
 
       {supportsCustomRange ? (
         <CustomDateRangeModal
