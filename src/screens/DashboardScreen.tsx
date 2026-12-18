@@ -1213,6 +1213,44 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                 );
               })() : null}
 
+              {(() => {
+                const card = selectedRoomCard;
+                const stay = card.displayState === 'Occupied' ? card.activeStay : card.displayState === 'Booked' ? card.upcomingBooking : undefined;
+                if (!stay?.id) return null;
+                const go = (action: NonNullable<FrontDeskPrefill['stayAction']>['action']) => {
+                  setSelectedRoomCard(null);
+                  afterSheetClose(() =>
+                    onNavigateModule('frontDesk', action === 'edit' || action === 'checkin' ? 'checkin' : 'inhouse', {
+                      stayAction: { bookingId: stay.id, action },
+                      nonce: Date.now(),
+                    })
+                  );
+                };
+                const acts: { label: string; action: NonNullable<FrontDeskPrefill['stayAction']>['action'] }[] =
+                  card.displayState === 'Occupied'
+                    ? [
+                        { label: 'View / Edit', action: 'edit' },
+                        { label: 'Print GRC', action: 'grc' },
+                        { label: 'Transfer Room', action: 'transfer' },
+                        { label: 'Extend Stay', action: 'extend' },
+                        { label: 'Water', action: 'water' },
+                      ]
+                    : [{ label: `Check in ${(stay.guestName || 'reservation').split(' ')[0]}`, action: 'checkin' }];
+                return (
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 10 }}>
+                    {acts.map((a) => (
+                      <TouchableOpacity
+                        key={a.action}
+                        onPress={() => go(a.action)}
+                        style={[styles.sheetSecBtn, { flex: 0, flexGrow: 1, flexBasis: '30%', paddingHorizontal: 6 }]}
+                      >
+                        <Text style={styles.sheetSecText}>{a.label}</Text>
+                      </TouchableOpacity>
+                    ))}
+                  </View>
+                );
+              })()}
+
               <View style={{ flexDirection: 'row', gap: 10 }}>
                 {selectedRoomCard.displayState === 'Occupied' ? (
                   <>

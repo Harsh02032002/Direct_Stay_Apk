@@ -114,6 +114,8 @@ export interface FrontDeskPrefill {
   email?: string;
   /** Opens the checkout window for this stay straight away (from the Dashboard room sheet). */
   checkoutBookingId?: string;
+  /** Runs one In-House action for this stay straight away (from the Dashboard room sheet). */
+  stayAction?: { bookingId: string; action: 'edit' | 'grc' | 'transfer' | 'extend' | 'water' | 'checkin' };
   /** Opens the Guests board on this tab (from the Home activity rows). */
   boardTab?: BoardTab;
   nonce?: number;
@@ -384,6 +386,8 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
   const [transferTarget, setTransferTarget] = useState<Booking | null>(null);
   const [transferRoomNo, setTransferRoomNo] = useState('');
   const [extendTarget, setExtendTarget] = useState<Booking | null>(null);
+  // In-House list: buttons show only for the room the user tapped
+  const [expandedStayId, setExpandedStayId] = useState('');
   const [extendOutDate, setExtendOutDate] = useState('');
   const [coExtraAmt, setCoExtraAmt] = useState('0');
   const [coDiscount, setCoDiscount] = useState('0');
@@ -1124,6 +1128,34 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
     if (b) openCheckoutModal(b);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [prefillBooking?.checkoutBookingId, prefillBooking?.nonce, initialNavTick]);
+
+  // Dashboard room sheet → View/Edit, GRC, Transfer, Extend, Water, Check-in reservation
+  useEffect(() => {
+    const sa = prefillBooking?.stayAction;
+    if (!sa?.bookingId) return;
+    const b = state.bookings.find((x) => x.id === sa.bookingId);
+    if (!b) return;
+    const chk = state.checkins.find((c) => c.bookingId === b.id || c.id === b.id) || null;
+    if (sa.action === 'edit' || sa.action === 'checkin') {
+      loadAdvanceBookingIntoCheckIn(b);
+      return;
+    }
+    setSubMode('inhouse');
+    setExpandedStayId(b.id);
+    if (sa.action === 'grc') handlePrintGrc(b, chk);
+    else if (sa.action === 'water') openWaterModalForStay(b);
+    else if (sa.action === 'extend') {
+      setExtendOutDate(addDaysIst(b.checkOutDate || todayStr, 1));
+      setExtendTarget(b);
+    } else if (sa.action === 'transfer') {
+      const freeRm = state.rooms.find(
+        (r) => (r.status === 'Available' || r.status === 'Clean') && r.number !== b.roomNumber
+      );
+      setTransferRoomNo(freeRm?.number || '');
+      setTransferTarget(b);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [prefillBooking?.stayAction?.bookingId, prefillBooking?.stayAction?.action, prefillBooking?.nonce, initialNavTick]);
 
   const pendingAdvanceList = state.bookings.filter(
     (b) =>
@@ -3414,9 +3446,15 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
                         : btRaw.includes('corp')
                         ? 'Corporate'
                         : 'Individual';
+                      const isOpen = expandedStayId === b.id;
                       return (
                         <View key={b.id} style={styles.stayCard}>
-                          <View style={{ flex: 1 }}>
+                          <TouchableOpacity
+                            activeOpacity={0.75}
+                            onPress={() => setExpandedStayId(isOpen ? '' : b.id)}
+                            style={{ flex: 1 }}
+                            accessibilityLabel={`Room ${b.roomNumber} options`}
+                          >
                             <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
                               <Text style={styles.inhouseGuest}>
                                 Rm {b.roomNumber} — {b.guestName}
@@ -3452,8 +3490,12 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
                                 Includes POS Food: ₹{formatMoney(liveStay.bill.legacy.foodCharges)} (Split Food Bill available at Checkout)
                               </Text>
                             ) : null}
-                          </View>
+                            <Text style={{ fontSize: 11, fontWeight: '800', color: COLORS.goldDark, marginTop: 4 }}>
+                              {isOpen ? 'Hide options ▲' : 'Tap for options ▼'}
+                            </Text>
+                          </TouchableOpacity>
 
+                          {isOpen ? (
                           <View style={styles.stayCardActions}>
                             {liveStay.bill.balance > 0 ? (
                               <TouchableOpacity
@@ -3548,6 +3590,7 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
                               <Text style={styles.checkoutBtnText}>Check-Out</Text>
                             </TouchableOpacity>
                           </View>
+                          ) : null}
                         </View>
                       );
                     })
