@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Alert,
   View,
@@ -37,6 +37,7 @@ import { GlobalSearchModal } from './src/components/GlobalSearchModal';
 import { ToastOverlay } from './src/components/ToastOverlay';
 import { showToast } from './src/utils/toast';
 import { AdminModuleId } from './src/types/pms';
+import { resolveAllowedTabs, canOpenModule, firstAllowedModule } from './src/utils/appRbac';
 import { COLORS } from './src/theme/colors';
 import { registerDevicePush, listenForNotificationTaps } from './src/utils/pushNotifications';
 import { LIVE_API_BASE_URL, buildAuthHeaders } from './src/api/directStayApi';
@@ -78,6 +79,18 @@ const AdminMobileShell: React.FC = () => {
     refreshLiveState,
     logout,
   } = usePms();
+  // Same module permissions as /admin (HRM Roles & RBAC + staff Assigned Modules).
+  const allowedTabs = useMemo(
+    () =>
+      resolveAllowedTabs({
+        role: session?.rawRole || session?.role,
+        username: session?.username,
+        staff: state.staff as any[],
+        rolePermissions: (state as any).rolePermissions || [],
+      }),
+    [session?.rawRole, session?.role, session?.username, state.staff, (state as any).rolePermissions]
+  );
+  const canOpen = useMemo(() => (mod: AdminModuleId) => canOpenModule(allowedTabs, mod), [allowedTabs]);
 
   const [activeModule, setActiveModule] = useState<AdminModuleId>('dashboard');
   const [recentModules, setRecentModules] = useState<AdminModuleId[]>([
@@ -122,15 +135,25 @@ const AdminMobileShell: React.FC = () => {
     return listenForNotificationTaps((link) => {
       const seg = link.replace(/^https?:\/\/[^/]+/, '').split('?')[0].split('/').filter(Boolean);
       const mod = (seg[0] === 'admin' ? seg[1] : seg[0]) as AdminModuleId;
-      setActiveModule(known.includes(mod) ? mod : 'dashboard');
+      const target = known.includes(mod) ? mod : 'dashboard';
+      setActiveModule(canOpenModule(allowedTabs, target) ? target : firstAllowedModule(allowedTabs));
     });
-  }, [session?.token]);
+  }, [session?.token, allowedTabs]);
+
+  // A restricted user (e.g. Housekeeping) never stays on a module they may not open.
+  useEffect(() => {
+    if (!canOpenModule(allowedTabs, activeModule)) setActiveModule(firstAllowedModule(allowedTabs));
+  }, [allowedTabs, activeModule]);
 
   const navigateModule = (
     mod: AdminModuleId,
     nextSub?: FrontSubMode | string,
     prefill?: FrontDeskPrefill
   ) => {
+    if (!canOpenModule(allowedTabs, mod)) {
+      showToast('You do not have access to this module. Ask your admin to assign it.', 'error');
+      return;
+    }
     if (mod === 'frontDesk') {
       if (nextSub) setFrontSubMode(nextSub as FrontSubMode);
       if (prefill) setFrontPrefill(prefill);
@@ -267,6 +290,7 @@ const AdminMobileShell: React.FC = () => {
             hotelLocation={hotelLocation}
             recentModules={recentModules}
             badges={moduleBadges}
+            canOpen={canOpen}
             onSelectModule={(m, sub) => navigateModule(m, sub)}
             onOpenPropertySwitch={() => setPropertyModalOpen(true)}
             onLogout={logout}
@@ -334,6 +358,7 @@ const AdminMobileShell: React.FC = () => {
       <BottomTabBar
         activeModule={activeModule}
         roleGroup={roleGroup}
+        canOpen={canOpen}
         onSelectModule={(m) => navigateModule(m, m === 'frontDesk' ? 'board' : undefined)}
         badges={moduleBadges}
         dirtyCount={dirtyRoomsCount}

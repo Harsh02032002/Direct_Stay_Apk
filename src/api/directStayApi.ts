@@ -197,6 +197,7 @@ export async function fetchLiveHotelStateApi(
       dailyClosings: byHotel(raw.dailyClosings),
       waterBottles: byHotel(raw.waterBottles),
       staff: byHotel(raw.staff),
+      rolePermissions: byHotel(raw.rolePermissions),
       auditLogs: byHotel(raw.auditLogs),
       notifications: byHotel(raw.notifications),
       packages: Array.isArray(raw.packages) ? raw.packages : [],

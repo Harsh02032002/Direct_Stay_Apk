@@ -195,6 +195,8 @@ interface MoreModulesScreenProps {
   onLogout: () => void;
   /** Sends an account deletion request to DirectStay (Google Play requirement). */
   onRequestAccountDeletion?: () => Promise<string>;
+  /** Hide modules the user may not open (RBAC). */
+  canOpen?: (mod: AdminModuleId) => boolean;
 }
 
 export const MoreModulesScreen: React.FC<MoreModulesScreenProps> = ({
@@ -205,23 +207,25 @@ export const MoreModulesScreen: React.FC<MoreModulesScreenProps> = ({
   onOpenPropertySwitch,
   onLogout,
   onRequestAccountDeletion,
+  canOpen,
 }) => {
+  const visibleTiles = useMemo(() => (canOpen ? MODULE_TILES.filter((t) => canOpen(t.id)) : MODULE_TILES), [canOpen]);
   const [query, setQuery] = useState('');
   const q = query.trim().toLowerCase();
 
   const filtered = useMemo(() => {
-    if (!q) return MODULE_TILES;
-    return MODULE_TILES.filter((t) =>
+    if (!q) return visibleTiles;
+    return visibleTiles.filter((t) =>
       `${t.label} ${t.group} ${(t.subs || []).map((s) => s.label).join(' ')}`.toLowerCase().includes(q)
     );
-  }, [q]);
+  }, [q, visibleTiles]);
 
   const recentItems = useMemo(() => {
     const ids = recentModules.length > 0 ? recentModules : (['stayOverview', 'finance', 'reports', 'pos'] as AdminModuleId[]);
     return ids
-      .map((id) => MODULE_TILES.find((m) => m.id === id))
+      .map((id) => visibleTiles.find((m) => m.id === id))
       .filter(Boolean) as ModuleTile[];
-  }, [recentModules]);
+  }, [recentModules, visibleTiles]);
 
   const groups: Array<ModuleTile['group']> = [
     'Operations',
@@ -353,6 +357,8 @@ export const MoreModulesScreen: React.FC<MoreModulesScreenProps> = ({
 
       {/* Property Switch & Sign Out */}
       <View style={styles.actionCard}>
+        {(!canOpen || canOpen('profile')) && (
+          <>
         <TouchableOpacity activeOpacity={0.8} onPress={onOpenPropertySwitch} style={styles.utilRow}>
           <View style={[styles.utilIco, { backgroundColor: COLORS.cream }]}>
             <Building2 size={17} color={COLORS.goldDark} strokeWidth={1.8} />
@@ -363,6 +369,8 @@ export const MoreModulesScreen: React.FC<MoreModulesScreenProps> = ({
           </View>
         </TouchableOpacity>
         <View style={styles.divider} />
+          </>
+        )}
         {onRequestAccountDeletion && (
           <>
             <TouchableOpacity

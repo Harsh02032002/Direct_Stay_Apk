@@ -762,6 +762,7 @@ export interface PmsStateSnapshot {
   dailyClosings: DailyClosing[];
   waterBottles: WaterBottleLog[];
   staff: StaffMember[];
+  rolePermissions?: any[];
   auditLogs: AuditLogItem[];
   notifications: AppNotificationItem[];
   packages?: any[];

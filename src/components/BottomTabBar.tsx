@@ -44,6 +44,8 @@ interface BottomTabBarProps {
   dirtyCount?: number;
   unpaidCount?: number;
   alertCount?: number;
+  /** Hide tabs the user may not open (RBAC). */
+  canOpen?: (mod: AdminModuleId) => boolean;
 }
 
 interface TabDef {
@@ -96,13 +98,14 @@ const ROLE_TABS: Record<AppRoleGroup, TabDef[]> = {
 
 export const BottomTabBar: React.FC<BottomTabBarProps> = ({
   activeModule,
+  canOpen,
   roleGroup = 'admin',
   onSelectModule,
   badges = {},
   dirtyCount = 0,
 }) => {
   const insets = useSafeAreaInsets();
-  const tabs = ROLE_TABS[roleGroup] || ROLE_TABS.admin;
+  const tabs = (ROLE_TABS[roleGroup] || ROLE_TABS.admin).filter((t) => t.target === 'more' || !canOpen || canOpen(t.target));
 
   const badgeForTab = (tab: TabDef): number => {
     if (tab.target === 'rooms' || tab.target === 'housekeeping') {
