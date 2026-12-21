@@ -3218,26 +3218,52 @@ export const PmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const oldRoomNo = String(target.roomNumber);
     const resolvedRate = Number(newRate) > 0 ? Number(newRate) : Number(destRoom.rate || 0);
 
-    const nextBookings = state.bookings.map((b) =>
-      b.id === bookingId
-        ? {
-            ...b,
-            roomNumber: destRoom.number,
-            roomNumbers: [destRoom.number],
-            roomType: destRoom.category || b.roomType,
-          }
-        : b
-    );
-    const nextCheckins = state.checkins.map((c) =>
-      c.bookingId === bookingId || c.id === bookingId
-        ? {
-            ...c,
-            roomNumber: destRoom.number,
-            roomType: destRoom.category || c.roomType,
-            roomRate: keepOriginalRate ? c.roomRate : resolvedRate > 0 ? resolvedRate : c.roomRate,
-          }
-        : c
-    );
+    // Every room list on the stay must move: bill and room rack read roomNumber, roomNumbers and
+    // bookedRooms together, so one left on the old room keeps the guest showing in both rooms.
+    const moveRoom = (list: any) => {
+      if (!Array.isArray(list) || list.length === 0) return list;
+      const i = list.findIndex((br: any) => String(br?.roomNumber || '') === oldRoomNo);
+      const at = i >= 0 ? i : 0;
+      return list.map((br: any, idx: number) =>
+        idx === at
+          ? {
+              ...br,
+              roomNumber: destRoom.number,
+              ...(br?.category !== undefined ? { category: destRoom.category || br.category } : {}),
+              ...(!keepOriginalRate && resolvedRate > 0 ? { rate: resolvedRate } : {}),
+            }
+          : br
+      );
+    };
+    const roomsOf = (list: any) => {
+      const out = Array.from(
+        new Set((Array.isArray(list) ? list : []).map((br: any) => String(br?.roomNumber || '').trim()).filter(Boolean))
+      );
+      return out.length > 0 ? out : [String(destRoom.number)];
+    };
+    const nextBookings = state.bookings.map((b) => {
+      if (b.id !== bookingId) return b;
+      const bookedRooms = moveRoom((b as any).bookedRooms);
+      return {
+        ...b,
+        roomNumber: destRoom.number,
+        roomNumbers: Array.isArray(bookedRooms) && bookedRooms.length > 0 ? roomsOf(bookedRooms) : [destRoom.number],
+        roomType: destRoom.category || b.roomType,
+        ...(Array.isArray(bookedRooms) ? { bookedRooms } : {}),
+      };
+    });
+    const nextCheckins = state.checkins.map((c) => {
+      if (!(c.bookingId === bookingId || c.id === bookingId)) return c;
+      const bookedRooms = moveRoom((c as any).bookedRooms);
+      return {
+        ...c,
+        roomNumber: destRoom.number,
+        roomType: destRoom.category || c.roomType,
+        roomRate: keepOriginalRate ? c.roomRate : resolvedRate > 0 ? resolvedRate : c.roomRate,
+        ...(Array.isArray(bookedRooms) ? { bookedRooms } : {}),
+        ...(Array.isArray((c as any).roomNumbers) ? { roomNumbers: roomsOf(bookedRooms || []) } : {}),
+      };
+    });
     const nextRooms = state.rooms.map((r) => {
       if (String(r.number) === oldRoomNo) return { ...r, status: 'Dirty' as RoomStatus };
       if (String(r.number) === String(destRoom.number))
