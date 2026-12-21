@@ -336,7 +336,7 @@ export const DirectStayBrandHeader: React.FC<{
   onPressBell?: () => void;
   onPressBrand?: () => void;
   rightExtra?: React.ReactNode;
-}> = ({ roleLabel, unreadCount = 0, onPressBell, onPressBrand, rightExtra }) => (
+}> = ({ roleLabel, hotelName, unreadCount = 0, onPressBell, onPressBrand, rightExtra }) => (
   <View style={dsStyles.appHeader}>
     <TouchableOpacity
       activeOpacity={onPressBrand ? 0.78 : 1}
@@ -344,14 +344,14 @@ export const DirectStayBrandHeader: React.FC<{
       style={dsStyles.brandLeft}
     >
       <View style={dsStyles.dLogo}>
-        <Text style={dsStyles.dLogoText}>D</Text>
+        <Text style={dsStyles.dLogoText}>{(String(hotelName || '').trim().charAt(0) || 'D').toUpperCase()}</Text>
       </View>
       <View style={{ flex: 1 }}>
         <Text style={dsStyles.brandName} numberOfLines={1}>
-          DirectStay
+          {String(hotelName || '').trim() || 'DirectStay'}
         </Text>
         <Text style={dsStyles.brandRole} numberOfLines={1}>
-          {roleLabel}
+          {String(hotelName || '').trim() ? `DirectStay · ${roleLabel}` : roleLabel}
         </Text>
       </View>
     </TouchableOpacity>

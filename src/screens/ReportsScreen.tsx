@@ -215,7 +215,7 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
             formatMoney(r.cashPaid),
             formatMoney(r.upiPaid),
             formatMoney(r.bankCardPaid),
-            formatMoney(r.balanceDue),
+            r.excessPaid > 0 ? `Extra ${formatMoney(r.excessPaid)}` : formatMoney(r.balanceDue),
           ]),
         };
       }
@@ -774,6 +774,14 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
                     {formatMoney(bundle.dailyCollectionSheet.totals.balanceDue)}
                   </Text>
                 </View>
+                {bundle.dailyCollectionSheet.totals.excessPaid > 0 ? (
+                  <View style={styles.kpiTile}>
+                    <Text style={styles.kpiL}>EXTRA PAID (REFUND)</Text>
+                    <Text style={[styles.kpiV, { color: COLORS.amber }]}>
+                      {formatMoney(bundle.dailyCollectionSheet.totals.excessPaid)}
+                    </Text>
+                  </View>
+                ) : null}
               </View>
 
               {bundle.dailyCollectionSheet.rows.length === 0 ? (
@@ -801,14 +809,20 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
                         Cash {formatMoney(r.cashPaid)} • UPI {formatMoney(r.upiPaid)} • Bank{' '}
                         {formatMoney(r.bankCardPaid)}
                       </Text>
-                      <Text
-                        style={[
-                          styles.rowSub,
-                          { color: r.balanceDue > 0 ? COLORS.rose : COLORS.emerald, fontWeight: '900' },
-                        ]}
-                      >
-                        Due {formatMoney(r.balanceDue)}
-                      </Text>
+                      {r.excessPaid > 0 ? (
+                        <Text style={[styles.rowSub, { color: COLORS.amber, fontWeight: '900' }]}>
+                          Extra paid {formatMoney(r.excessPaid)} (refund)
+                        </Text>
+                      ) : (
+                        <Text
+                          style={[
+                            styles.rowSub,
+                            { color: r.balanceDue > 0 ? COLORS.rose : COLORS.emerald, fontWeight: '900' },
+                          ]}
+                        >
+                          Due {formatMoney(r.balanceDue)}
+                        </Text>
+                      )}
                     </View>
                   </View>
                 ))

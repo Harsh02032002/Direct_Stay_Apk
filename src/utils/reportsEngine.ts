@@ -462,6 +462,8 @@ export interface DailyCollectionRow {
   bankCardPaid: number;
   totalCollected: number;
   balanceDue: number;
+  /** Paid more than the bill (to refund or adjust); 0 when the guest paid the bill or less. */
+  excessPaid: number;
   statusLabel: string;
 }
 
@@ -486,6 +488,7 @@ export interface DailyCollectionSummary {
     bankCard: number;
     totalCollected: number;
     balanceDue: number;
+    excessPaid: number;
   };
 }
 
@@ -856,6 +859,7 @@ export function computeReportsBundle(params: {
         bankCardPaid,
         totalCollected,
         balanceDue: eb.dueAmount,
+        excessPaid: r2(Math.max(0, totalCollected - eb.grandTotal)),
         statusLabel: eb.isCheckedOut ? 'Checked Out' : eb.isCheckedIn ? 'In-House' : 'Booked',
       });
     });
@@ -889,6 +893,7 @@ export function computeReportsBundle(params: {
         bankCardPaid,
         totalCollected: r2(cashPaid + upiPaid + bankCardPaid),
         balanceDue: po.balanceDue,
+        excessPaid: r2(Math.max(0, cashPaid + upiPaid + bankCardPaid - po.totalAmount)),
         statusLabel: po.balanceDue <= 0 ? 'Paid' : 'Open',
       });
     });
@@ -946,6 +951,7 @@ export function computeReportsBundle(params: {
       bankCard: r2(rows.reduce((s, r) => s + r.bankCardPaid, 0)),
       totalCollected: r2(rows.reduce((s, r) => s + r.totalCollected, 0)),
       balanceDue: r2(rows.reduce((s, r) => s + r.balanceDue, 0)),
+      excessPaid: r2(rows.reduce((s, r) => s + (r.excessPaid || 0), 0)),
     };
 
     const expectedClosingCash = r2(openingCash + totals.cash - cashExpenses - cashHandovers - cashOwnerOut);
