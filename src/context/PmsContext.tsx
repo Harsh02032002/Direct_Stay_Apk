@@ -3073,9 +3073,24 @@ export const PmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         (i.isFinalInvoice === true || i.invoiceStatus === 'Finalized') &&
         (i.bookingId === input.bookingId || i.checkInId === input.bookingId || (matchedChk && i.checkInId === matchedChk.id))
     ) as any;
+    // If the stay grew after that bill (extra nights, late check-out, food), the guest can pay it all now:
+    // the bill takes its balance and the rest is kept on the stay for the final bill at checkout.
+    let overflowToStay = false;
+    if (finalizedInv) {
+      const invTotal = Number(finalizedInv.grandTotal ?? finalizedInv.totalAmount ?? 0) || 0;
+      const invPaid = Number(finalizedInv.paidAmount ?? finalizedInv.amountPaid ?? 0) || 0;
+      const invBal = r2(Math.max(0, Number(finalizedInv.pendingAmount ?? finalizedInv.outstandingAmount ?? invTotal - invPaid) || 0));
+      const stayBkg: any = state.bookings.find((b: any) => b.id === input.bookingId || b.bookingNo === input.bookingId);
+      const stayDue = Math.max(0, Number(stayBkg?.dueAmount) || 0);
+      if (invBal <= 0.01 && stayDue <= 0.01) {
+        return { ok: false, error: `Bill ${finalizedInv.invoiceNumber || ''} is already fully paid and nothing more is due on this stay.` };
+      }
+      overflowToStay = amt > invBal + 0.01;
+    }
     const v2Pay = await recordPaymentV2Api(session, {
       bookingId: input.bookingId,
       ...(finalizedInv?.id ? { invoiceId: String(finalizedInv.id) } : {}),
+      ...(overflowToStay ? { overflowToStay: true } : {}),
       checkinId: matchedChk?.id,
       amount: amt,
       method: input.paymentMethod || 'UPI',

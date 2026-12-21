@@ -760,6 +760,8 @@ export async function recordPaymentV2Api(
     bookingId?: string;
     checkinId?: string;
     invoiceId?: string;
+    /** Pay the bill first; anything above its balance is kept on the stay for the final bill. */
+    overflowToStay?: boolean;
     amount?: number;
     method?: string;
     reference?: string;
