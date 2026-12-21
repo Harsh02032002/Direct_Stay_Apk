@@ -776,7 +776,7 @@ export async function recordPaymentV2Api(
     }>;
   },
   apiBaseUrl: string = LIVE_API_BASE_URL
-): Promise<{ ok: boolean; data?: any; error?: string }> {
+): Promise<{ ok: boolean; data?: any; error?: string; status?: number }> {
   try {
     const idem = `mob-pay-${session.hotelId}-${payload.bookingId || payload.invoiceId || 'stay'}-${Date.now()}`;
     const res = await fetch(`${apiBaseUrl}/api/payments/record`, {
@@ -793,7 +793,7 @@ export async function recordPaymentV2Api(
     });
     const json = await res.json().catch(() => ({}));
     if (!res.ok || json?.success === false) {
-      return { ok: false, error: json?.error || `Payment failed (${res.status})` };
+      return { ok: false, status: res.status, error: json?.error || `Payment failed (${res.status})` };
     }
     return { ok: true, data: json };
   } catch (err: any) {

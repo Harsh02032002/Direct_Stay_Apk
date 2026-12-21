@@ -3062,8 +3062,20 @@ export const PmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const matchedChk = state.checkins.find(
       (c) => c.bookingId === input.bookingId || c.id === input.bookingId
     );
+    // A bill already made for this stay (e.g. before a late check-out): collect the balance against that bill.
+    const finalizedInv = state.invoices.find(
+      (i: any) =>
+        i &&
+        !i.isSuperseded &&
+        !i.isSeparateInvoice &&
+        i.invoiceStatus !== 'Cancelled' &&
+        i.invoiceStatus !== 'Superseded' &&
+        (i.isFinalInvoice === true || i.invoiceStatus === 'Finalized') &&
+        (i.bookingId === input.bookingId || i.checkInId === input.bookingId || (matchedChk && i.checkInId === matchedChk.id))
+    ) as any;
     const v2Pay = await recordPaymentV2Api(session, {
       bookingId: input.bookingId,
+      ...(finalizedInv?.id ? { invoiceId: String(finalizedInv.id) } : {}),
       checkinId: matchedChk?.id,
       amount: amt,
       method: input.paymentMethod || 'UPI',
@@ -3074,6 +3086,8 @@ export const PmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       await loadStateForSession(session);
       return { ok: true };
     }
+    // The server answered and refused (e.g. more than the bill's balance): show why, never save around it.
+    if (v2Pay.status) return { ok: false, error: v2Pay.error || 'Payment was not accepted.' };
     const todayStr = getTodayIst();
     const payEntry = {
       id: `PAY-MAN-${Date.now()}`,
