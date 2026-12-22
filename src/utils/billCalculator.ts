@@ -46,6 +46,8 @@ export interface BillCharge {
   sourceKey?: string;
   /** True when a KOT / food order was explicitly marked "Exclude GST" at KOT printing time. */
   gstExempt?: boolean;
+  /** POS order number, when the charge came from a POS order. */
+  orderNo?: string;
 }
 
 export interface BillPayment {

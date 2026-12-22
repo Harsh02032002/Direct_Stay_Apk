@@ -976,6 +976,52 @@ export async function markNotificationsReadV2Api(
   }
 }
 
+/** Same /admin endpoint: new check-out date and a rate for every added (or changed) night. */
+export async function authoritativeExtendStayV2Api(
+  session: AdminSession,
+  payload: { stayId: string; newCheckOutDate: string; nightRates: Array<{ date: string; rate: number }> },
+  apiBaseUrl: string = LIVE_API_BASE_URL
+): Promise<{ ok: boolean; data?: any; error?: string; status?: number }> {
+  try {
+    const idem = `mob-ext-${session.hotelId}-${payload.stayId}-${Date.now()}`;
+    const res = await fetch(`${apiBaseUrl}/api/billing/stays/extend`, {
+      method: 'POST',
+      headers: { ...buildAuthHeaders(session), 'x-idempotency-key': idem },
+      body: JSON.stringify({ hotelId: session.hotelId, idempotencyKey: idem, ...payload }),
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok || json?.success === false) {
+      return { ok: false, status: res.status, error: json?.error || `Extend stay failed (${res.status})` };
+    }
+    return { ok: true, data: json };
+  } catch (err: any) {
+    return { ok: false, error: err?.message || 'Network error extending the stay' };
+  }
+}
+
+/** Same /admin endpoint: late check-out time and fee (policy fee when `charge` is left out). */
+export async function authoritativeLateCheckoutV2Api(
+  session: AdminSession,
+  payload: { stayId: string; checkOutTime: string; charge?: number; remove?: boolean; reason?: string },
+  apiBaseUrl: string = LIVE_API_BASE_URL
+): Promise<{ ok: boolean; data?: any; error?: string; status?: number }> {
+  try {
+    const idem = `mob-lco-${session.hotelId}-${payload.stayId}-${Date.now()}`;
+    const res = await fetch(`${apiBaseUrl}/api/billing/stays/late-checkout`, {
+      method: 'POST',
+      headers: { ...buildAuthHeaders(session), 'x-idempotency-key': idem },
+      body: JSON.stringify({ hotelId: session.hotelId, idempotencyKey: idem, ...payload }),
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok || json?.success === false) {
+      return { ok: false, status: res.status, error: json?.error || `Late check-out failed (${res.status})` };
+    }
+    return { ok: true, data: json };
+  } catch (err: any) {
+    return { ok: false, error: err?.message || 'Network error saving late check-out' };
+  }
+}
+
 export async function authoritativeReviseCheckoutV2Api(
   session: AdminSession,
   payload: Record<string, any>,
