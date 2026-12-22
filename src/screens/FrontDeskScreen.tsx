@@ -82,6 +82,7 @@ import {
 import { toast } from '../utils/toast';
 import { findGuestIdFromProfileApi, resolveMediaUri, saveGuestIdToProfileApi } from '../api/directStayApi';
 import { EditCheckoutSheet, EditCheckoutTarget } from '../components/EditCheckoutSheet';
+import { StayTariffSheet, StayTariffTarget, StayTariffMode } from '../components/StayTariffSheet';
 import { BoardActions, BoardItem, BoardTab, GuestBoard } from '../components/GuestBoard';
 import { excludeSettledFoodOrders } from '../utils/settledFood';
 import { PaymentModeDetailsCard, getPaymentChoices } from '../components/PaymentModeDetailsCard';
@@ -386,6 +387,22 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
   const [transferTarget, setTransferTarget] = useState<Booking | null>(null);
   const [transferRoomNo, setTransferRoomNo] = useState('');
   const [extendTarget, setExtendTarget] = useState<Booking | null>(null);
+  // Continue / Extend Stay and Late Check-Out (server endpoints, same as /admin)
+  const [stayTariffTarget, setStayTariffTarget] = useState<StayTariffTarget | null>(null);
+  const openStayTariff = (b: Booking, mode: StayTariffMode) => {
+    const chk =
+      state.checkins.find((c) => (c.bookingId === b.id || c.id === b.id) && !(c as any).isCheckedOut) ||
+      state.checkins.find((c) => c.bookingId === b.id || c.id === b.id) ||
+      null;
+    setStayTariffTarget({
+      mode,
+      stayId: chk?.id || b.id,
+      guestName: b.guestName || (b as any).customerName || 'Guest',
+      roomNumber: b.roomNumber,
+      checkin: (chk as any) || null,
+      booking: b as any,
+    });
+  };
   // In-House list: buttons show only for the room the user tapped
   const [expandedStayId, setExpandedStayId] = useState('');
   const [extendOutDate, setExtendOutDate] = useState('');
@@ -1145,8 +1162,7 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
     if (sa.action === 'grc') handlePrintGrc(b, chk);
     else if (sa.action === 'water') openWaterModalForStay(b);
     else if (sa.action === 'extend') {
-      setExtendOutDate(addDaysIst(b.checkOutDate || todayStr, 1));
-      setExtendTarget(b);
+      openStayTariff(b, 'extend');
     } else if (sa.action === 'transfer') {
       const freeRm = state.rooms.find(
         (r) => (r.status === 'Available' || r.status === 'Clean') && r.number !== b.roomNumber
@@ -1413,10 +1429,8 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
       loadAdvanceBookingIntoCheckIn(b);
     },
     onPrintGrc: (it) => handlePrintGrc(it.booking, it.checkin || null),
-    onExtend: (b) => {
-      setExtendOutDate(addDaysIst(b.checkOutDate || todayStr, 1));
-      setExtendTarget(b);
-    },
+    onExtend: (b) => openStayTariff(b, 'extend'),
+    onLateCheckOut: (b) => openStayTariff(b, 'late'),
     onTransfer: (b) => {
       const freeRm = state.rooms.find(
         (r) => (r.status === 'Available' || r.status === 'Clean') && r.number !== b.roomNumber
@@ -3574,13 +3588,17 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
                             </TouchableOpacity>
 
                             <TouchableOpacity
-                              onPress={() => {
-                                setExtendOutDate(addDaysIst(b.checkOutDate || todayStr, 1));
-                                setExtendTarget(b);
-                              }}
+                              onPress={() => openStayTariff(b, 'extend')}
                               style={styles.grcBtn}
                             >
-                              <Text style={styles.grcBtnText}>Extend</Text>
+                              <Text style={styles.grcBtnText}>Continue / Extend</Text>
+                            </TouchableOpacity>
+
+                            <TouchableOpacity
+                              onPress={() => openStayTariff(b, 'late')}
+                              style={styles.grcBtn}
+                            >
+                              <Text style={styles.grcBtnText}>Late Check-Out</Text>
                             </TouchableOpacity>
 
                             <TouchableOpacity
@@ -4573,6 +4591,8 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
           </View>
         </View>
       </Modal>
+
+      <StayTariffSheet target={stayTariffTarget} onClose={() => setStayTariffTarget(null)} />
 
       {/* Extend Stay Modal (with Calendar Picker) */}
       <Modal visible={Boolean(extendTarget)} transparent animationType="fade">

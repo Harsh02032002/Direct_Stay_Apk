@@ -36,6 +36,8 @@ import {
   authoritativeCheckoutFinalizeV2Api,
   authoritativePosOrderV2Api,
   authoritativeReviseCheckoutV2Api,
+  authoritativeExtendStayV2Api,
+  authoritativeLateCheckoutV2Api,
   authoritativeUndoCheckoutV2Api,
   createExpenseV2Api,
   DailyCollectionReportData,
@@ -202,6 +204,18 @@ interface PmsContextValue {
     allowCreditCheckout?: boolean;
   }) => Promise<{ ok: boolean; invoice?: Invoice; foodInvoice?: Invoice; error?: string }>;
   reviseCheckoutFull: (payload: Record<string, any>) => Promise<{ ok: boolean; error?: string }>;
+  extendStay: (input: {
+    stayId: string;
+    newCheckOutDate: string;
+    nightRates: Array<{ date: string; rate: number }>;
+  }) => Promise<{ ok: boolean; data?: any; error?: string }>;
+  setLateCheckOut: (input: {
+    stayId: string;
+    checkOutTime: string;
+    charge?: number;
+    remove?: boolean;
+    reason?: string;
+  }) => Promise<{ ok: boolean; data?: any; error?: string }>;
   reviseCheckout: (input: {
     stayId: string;
     discount: number;
@@ -2282,6 +2296,26 @@ export const PmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return { ok: false, error: res.error || 'Could not revise checkout on server.' };
   };
 
+  // Continue / Extend Stay and Late Check-Out use the same server endpoints as /admin. The server checks the
+  // room is free, keeps the booking and payments, writes the audit log; the app then reloads from the server.
+  const extendStay: PmsContextValue['extendStay'] = async (input) => {
+    if (!session) return { ok: false, error: 'Not authenticated' };
+    setSyncing(true);
+    const res = await authoritativeExtendStayV2Api(session, input);
+    if (res.ok) await loadStateForSession(session);
+    setSyncing(false);
+    return res.ok ? { ok: true, data: res.data } : { ok: false, error: res.error || 'Could not extend the stay.' };
+  };
+
+  const setLateCheckOut: PmsContextValue['setLateCheckOut'] = async (input) => {
+    if (!session) return { ok: false, error: 'Not authenticated' };
+    setSyncing(true);
+    const res = await authoritativeLateCheckoutV2Api(session, input);
+    if (res.ok) await loadStateForSession(session);
+    setSyncing(false);
+    return res.ok ? { ok: true, data: res.data } : { ok: false, error: res.error || 'Could not save late check-out.' };
+  };
+
   const reviseCheckout: PmsContextValue['reviseCheckout'] = async (input) => {
     if (!session) return { ok: false, error: 'Not authenticated' };
     const todayStr = getTodayIst();
@@ -3459,6 +3493,8 @@ export const PmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         performCheckIn,
         performCheckout,
         reviseCheckout,
+        extendStay,
+        setLateCheckOut,
         reviseCheckoutFull,
         generateSeparateOrNewInvoice,
         undoCheckout,

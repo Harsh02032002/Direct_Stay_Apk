@@ -32,6 +32,14 @@ export interface CollectStayInput {
   /** Force the "☑ GST Invoice" tick (true/false). Undefined => derive from booking/check-in. */
   gstEnabledOverride?: boolean;
   discountOverride?: number;
+  /** POS order numbers already billed & finalized on an active separate food-only invoice (e.g. INV/2/2026-27-F). */
+  excludeFoodOrderNumbers?: string[];
+  /** When true (and no specific order numbers are recorded on the food invoice), exclude prior food charges up to billed amount. */
+  excludeAllPriorFood?: boolean;
+  /** Exclude dedicated food-bill settlement payments from the Room Folio balance (e.g. after Undo Room Check-Out while INV/...-F stays Paid). */
+  excludeFoodSettlementPayments?: boolean;
+  /** Specific payment transaction IDs already allocated to another finalized invoice (e.g. INV/...-F). */
+  excludePaymentIds?: string[];
 }
 
 export interface CollectStayResult {
@@ -51,14 +59,84 @@ const n = (v: unknown): number => {
   return Number.isFinite(x) ? x : 0;
 };
 
-export function stayNights(checkIn?: string, checkOut?: string, fallback?: number): number {
+/** Hotel day changes at 6 AM: a guest arriving before 06:00 is billed from the previous date's night. */
+export const NIGHT_AUDIT_HOUR = 6;
+
+/** Minutes after midnight for "03:00 AM", "3am", "15:30" or an ISO date-time; null when no time is given. */
+export function checkInMinutesOfDay(time?: string): number | null {
+  const raw = String(time || '').trim();
+  if (!raw) return null;
+  const iso = raw.match(/T(\d{2}):(\d{2})/);
+  if (iso) return Number(iso[1]) * 60 + Number(iso[2]);
+  const m = raw.match(/^(\d{1,2})(?::(\d{2}))?\s*([AaPp][Mm])?$/);
+  if (!m) return null;
+  let h = Number(m[1]);
+  const min = m[2] ? Number(m[2]) : 0;
+  const ap = (m[3] || '').toUpperCase();
+  if (ap === 'PM' && h < 12) h += 12;
+  if (ap === 'AM' && h === 12) h = 0;
+  if (h > 23 || min > 59) return null;
+  return h * 60 + min;
+}
+
+/** The date whose night a check-in belongs to: arrivals before 6 AM count as the previous date's night. */
+export function nightAuditCheckInDate(checkInDate?: string, checkInTime?: string): string {
+  const d = String(checkInDate || '').slice(0, 10);
+  const mins = checkInMinutesOfDay(checkInTime);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || mins === null || mins >= NIGHT_AUDIT_HOUR * 60) return d;
+  const t = new Date(d + 'T00:00:00Z');
+  t.setUTCDate(t.getUTCDate() - 1);
+  return t.toISOString().slice(0, 10);
+}
+
+export function stayNights(checkIn?: string, checkOut?: string, fallback?: number, checkInTime?: string): number {
   if (checkIn && checkOut) {
-    const a = new Date(String(checkIn).slice(0, 10) + 'T00:00:00');
+    const a = new Date(nightAuditCheckInDate(String(checkIn).slice(0, 10), checkInTime) + 'T00:00:00');
     const b = new Date(String(checkOut).slice(0, 10) + 'T00:00:00');
     const d = Math.round((b.getTime() - a.getTime()) / 86400000);
     if (Number.isFinite(d) && d > 0) return d;
   }
   return Math.max(1, Math.floor(n(fallback)) || 1);
+}
+
+/** A nights count typed in by staff (e.g. 2 nights for a 6-7 AM early arrival); 0 when not set. */
+export function billableNightsOverrideOf(...recs: Array<AnyRec | null | undefined>): number {
+  for (const r of recs) {
+    const v = Math.floor(Number(r?.billableNightsOverride));
+    if (Number.isFinite(v) && v >= 1 && v <= 366) return v;
+  }
+  return 0;
+}
+
+export type NightRate = { from: string; rate: number };
+
+/** Valid per-night rate changes ("from this date the rate is X"), oldest first. */
+export function nightRatesOf(rec: AnyRec | null | undefined): NightRate[] {
+  const list = Array.isArray(rec?.nightRates) ? rec!.nightRates : [];
+  return list
+    .map((x: AnyRec) => ({ from: String(x?.from || '').slice(0, 10), rate: Number(x?.rate) }))
+    .filter((x: NightRate) => /^\d{4}-\d{2}-\d{2}$/.test(x.from) && Number.isFinite(x.rate) && x.rate >= 0)
+    .sort((a: NightRate, b: NightRate) => a.from.localeCompare(b.from));
+}
+
+/**
+ * Splits `nights` nights starting on `firstNight` into runs of equal rate: the base rate until a
+ * nightRates entry starts, then that entry's rate. Returns one run when there are no rate changes.
+ */
+export function roomRateRuns(baseRate: number, nights: number, firstNight: string, changes: NightRate[]): Array<{ rate: number; nights: number }> {
+  if (!changes.length || !/^\d{4}-\d{2}-\d{2}$/.test(firstNight)) return [{ rate: baseRate, nights }];
+  const runs: Array<{ rate: number; nights: number }> = [];
+  const day = new Date(firstNight + 'T00:00:00Z');
+  for (let i = 0; i < nights; i++) {
+    const iso = day.toISOString().slice(0, 10);
+    let rate = baseRate;
+    for (const ch of changes) if (ch.from <= iso) rate = ch.rate;
+    const last = runs[runs.length - 1];
+    if (last && last.rate === rate) last.nights += 1;
+    else runs.push({ rate, nights: 1 });
+    day.setUTCDate(day.getUTCDate() + 1);
+  }
+  return runs;
 }
 
 const splitRooms = (v: unknown): string[] =>
@@ -67,7 +145,7 @@ const splitRooms = (v: unknown): string[] =>
     .map((s) => s.trim())
     .filter(Boolean);
 
-function kindFromLabel(category?: string, sourceType?: string, serviceType?: string, desc?: string): BillChargeKind {
+export function kindFromLabel(category?: string, sourceType?: string, serviceType?: string, desc?: string): BillChargeKind {
   const c = String(category || '').toLowerCase();
   const st = String(sourceType || '').toLowerCase();
   const sv = String(serviceType || '').toLowerCase();
@@ -83,6 +161,8 @@ function kindFromLabel(category?: string, sourceType?: string, serviceType?: str
     /\biron(ing)?\b/.test(d)
   ) return 'laundry';
   if (c === 'damage' || sv.includes('damage') || sv.includes('fine') || d.includes('fine')) return 'fine';
+  if (c.includes('extra bed') || sv.includes('extra bed') || d.includes('extra bed')) return 'extra_bed';
+  if (c.includes('extra person') || sv.includes('extra person') || d.includes('extra person')) return 'extra_person';
   if (c.includes('late') || d.includes('late check')) return 'late_checkout';
   if (d.includes('early check')) return 'early_checkin';
   if (st.includes('service') || sv.includes('service') || c === 'other') return 'service';
@@ -121,7 +201,9 @@ export function collectStayCharges(input: CollectStayInput): CollectStayResult {
 
   const checkInDate = String(c?.checkInDate || b?.checkInDate || '').slice(0, 10);
   const checkOutDate = String(c?.checkOutDate || b?.checkOutDate || '').slice(0, 10);
-  const nights = stayNights(checkInDate, checkOutDate, c?.nights ?? b?.nights);
+  const checkInClock = String((c as AnyRec)?.arrivalTime || (c as AnyRec)?.checkInTime || (b as AnyRec)?.arrivalTime || (b as AnyRec)?.checkInTime || '');
+  // Staff can set the billable nights by hand (e.g. bill 2 nights for a 6-7 AM arrival); otherwise dates + 6 AM rule.
+  const nights = billableNightsOverrideOf(c, b) || stayNights(checkInDate, checkOutDate, c?.nights ?? b?.nights, checkInClock);
 
   const roomNumbers: string[] = Array.from(
     new Set(
@@ -145,11 +227,16 @@ export function collectStayCharges(input: CollectStayInput): CollectStayResult {
 
   // ---------------------------------------------------------------- 1. ROOM CHARGES & EXTRA PERSON / EXTRA BED
   const reqs: AnyRec[] = Array.isArray(b?.requirements) ? b!.requirements : [];
-  if (c && Array.isArray(c.bookedRooms) && c.bookedRooms.length > 0 && c.isGroupCheckIn) {
+  const isNcStayRec = Boolean((c as AnyRec)?.isNc === true || (b as AnyRec)?.isNc === true);
+  if (isNcStayRec) {
+    // Complimentary / No-Charge stay: room & check-in tariff stays ₹0 (never fall back to catalog rack rate)
+  } else if (c && Array.isArray(c.bookedRooms) && c.bookedRooms.length > 0 && c.isGroupCheckIn) {
     let groupRoomLevelExtraBedSum = 0;
     let groupRoomLevelExtraPaxSum = 0;
     c.bookedRooms.forEach((br: AnyRec, i: number) => {
-      const rate = n(br.rate) || roomRateOf(String(br.roomNumber));
+      const hasExplicitRate =
+        br?.rate !== undefined && br?.rate !== null && br?.rate !== '' && Number.isFinite(Number(br.rate));
+      const rate = hasExplicitRate ? Math.max(0, n(br.rate)) : roomRateOf(String(br.roomNumber));
       push({ id: `room-${br.roomNumber || i}`, kind: 'room', description: 'Room Charges', amount: rate * nights, rate, nights, roomNumber: String(br.roomNumber || primaryRoom), sourceKey: `room:${br.roomNumber || i}` });
       if (br.hasExtraBed) {
         const cnt = Math.max(1, n(br.extraBedCount) || 1);
@@ -185,9 +272,30 @@ export function collectStayCharges(input: CollectStayInput): CollectStayResult {
         : 'Extra Person Charges';
       push({ id: `xpax-${c.id}`, kind: 'extra_person', description: desc, amount: n(c.extraPersonChargeApplied), roomNumber: primaryRoom, sourceKey: `xpax:${c.id}` });
     }
-  } else if (c && n(c.roomRate) > 0) {
-    const rate = n(c.roomRate);
-    push({ id: `room-${primaryRoom}`, kind: 'room', description: 'Room Charges', amount: rate * nights, rate, nights, roomNumber: primaryRoom, sourceKey: `room:${primaryRoom}` });
+  } else if (
+    c &&
+    (n(c.roomRate) > 0 ||
+      (c.roomRate !== undefined &&
+        c.roomRate !== null &&
+        c.roomRate !== '' &&
+        Number(c.roomRate) === 0 &&
+        (!b || n(b.roomSubtotal ?? b.bookingAmount) <= 0)))
+  ) {
+    const rate = Math.max(0, n(c.roomRate));
+    const runs = roomRateRuns(rate, nights, nightAuditCheckInDate(checkInDate, checkInClock), nightRatesOf(c));
+    runs.forEach((run, i) => {
+      const suffix = i === 0 ? '' : `-r${i}`;
+      push({
+        id: `room-${primaryRoom}${suffix}`,
+        kind: 'room',
+        description: runs.length > 1 ? `Room Charges @ ₹${run.rate}` : 'Room Charges',
+        amount: run.rate * run.nights,
+        rate: run.rate,
+        nights: run.nights,
+        roomNumber: primaryRoom,
+        sourceKey: `room:${primaryRoom}${suffix}`,
+      });
+    });
   } else if (reqs.length > 0) {
     let base = 0;
     reqs.forEach((r, i) => {
@@ -224,7 +332,9 @@ export function collectStayCharges(input: CollectStayInput): CollectStayResult {
   } else if (b && Array.isArray(b.bookedRooms) && b.bookedRooms.length > 0) {
     let brExtraBedEmitted = 0;
     b.bookedRooms.forEach((br: AnyRec, i: number) => {
-      const rate = n(br.rate) || roomRateOf(String(br.roomNumber));
+      const hasExplicitRate =
+        br?.rate !== undefined && br?.rate !== null && br?.rate !== '' && Number.isFinite(Number(br.rate));
+      const rate = hasExplicitRate ? Math.max(0, n(br.rate)) : roomRateOf(String(br.roomNumber));
       push({ id: `room-${br.roomNumber || i}`, kind: 'room', description: 'Room Charges', amount: rate * nights, rate, nights, roomNumber: String(br.roomNumber || primaryRoom), sourceKey: `room:${br.roomNumber || i}` });
       if (br.hasExtraBed) {
         const cnt = Math.max(1, n(br.extraBedCount) || 1);
@@ -249,7 +359,12 @@ export function collectStayCharges(input: CollectStayInput): CollectStayResult {
       push({ id: `xpax-${b.id}`, kind: 'extra_person', description: epCnt > 0 && epRate > 0 ? `Extra Person (${epCnt} × ₹${epRate} × ${epNights}N)` : 'Extra Person Charges', amount: epAmt, roomNumber: primaryRoom, sourceKey: `xpax:${b.id}` });
     }
   } else if (b) {
-    const total = n(b.roomSubtotal ?? b.bookingAmount) || roomRateOf(primaryRoom) * nights;
+    const hasExplicitBookingTotal =
+      (b.roomSubtotal !== undefined && b.roomSubtotal !== null && b.roomSubtotal !== '' && Number.isFinite(Number(b.roomSubtotal))) ||
+      (b.bookingAmount !== undefined && b.bookingAmount !== null && b.bookingAmount !== '' && Number.isFinite(Number(b.bookingAmount)));
+    const total = hasExplicitBookingTotal
+      ? Math.max(0, n(b.roomSubtotal ?? b.bookingAmount))
+      : roomRateOf(primaryRoom) * nights;
     push({ id: `room-${primaryRoom}`, kind: 'room', description: 'Room Charges', amount: total, rate: r2(total / nights), nights, roomNumber: primaryRoom, sourceKey: `room:${primaryRoom}` });
   }
 
@@ -261,14 +376,22 @@ export function collectStayCharges(input: CollectStayInput): CollectStayResult {
       const ebNights = Math.max(1, n(c.extraBedNights) || nights);
       push({ id: `xbed-${c.id}`, kind: 'extra_bed', description: `Extra Bed / Mattress (${cnt} × ₹${er} × ${ebNights}N)`, amount: cnt * er * ebNights, roomNumber: primaryRoom, sourceKey: `xbed:${primaryRoom}` });
     }
-    if (c.hasExtraPerson !== false && n(c.extraPersonChargeApplied) > 0) {
-      const epCnt = n(c.extraPersonCount);
-      const epRate = n(c.extraPersonRate);
-      const epNights = n(c.extraPersonNights) || nights;
-      const desc = epCnt > 0 && epRate > 0
-        ? `Extra Person (${epCnt} × ₹${epRate} × ${epNights}N)`
+    const cEpApplied = n(c.extraPersonChargeApplied ?? c.extraPersonChargesApplied);
+    const cEpCnt = n(c.extraPersonCount);
+    const cEpRate = n(c.extraPersonRate);
+    const cEpNights = Math.max(1, n(c.extraPersonNights) || nights);
+    const cEpAmt =
+      cEpApplied > 0
+        ? cEpApplied
+        : c.hasExtraPerson === true && cEpRate > 0
+        ? r2(Math.max(1, cEpCnt || 1) * cEpRate * cEpNights)
+        : 0;
+    if (c.hasExtraPerson !== false && cEpAmt > 0) {
+      const resolvedCnt = cEpCnt > 0 ? cEpCnt : (cEpRate > 0 ? Math.max(1, Math.round(cEpAmt / (cEpRate * cEpNights))) : 1);
+      const desc = resolvedCnt > 0 && cEpRate > 0
+        ? `Extra Person (${resolvedCnt} × ₹${cEpRate} × ${cEpNights}N)`
         : 'Extra Person Charges';
-      push({ id: `xpax-${c.id}`, kind: 'extra_person', description: desc, amount: n(c.extraPersonChargeApplied), roomNumber: primaryRoom, sourceKey: `xpax:${c.id}` });
+      push({ id: `xpax-${c.id}`, kind: 'extra_person', description: desc, amount: cEpAmt, quantity: resolvedCnt, rate: cEpRate || undefined, nights: cEpNights, roomNumber: primaryRoom, sourceKey: `xpax:${c.id}` });
     }
   } else if (!c && b && (!Array.isArray(b.bookedRooms) || b.bookedRooms.length === 0) && reqs.length === 0) {
     if (b.hasExtraBed) {
@@ -277,19 +400,36 @@ export function collectStayCharges(input: CollectStayInput): CollectStayResult {
       const ebNights = Math.max(1, n(b.extraBedNights) || nights);
       push({ id: `xbed-${b.id}`, kind: 'extra_bed', description: `Extra Bed / Mattress (${cnt} × ₹${er} × ${ebNights}N)`, amount: cnt * er * ebNights, roomNumber: primaryRoom, sourceKey: `xbed:${primaryRoom}` });
     }
-    if (b.hasExtraPerson !== false && n(b.extraPersonChargeApplied) > 0) {
-      const epCnt = n(b.extraPersonCount);
-      const epRate = n(b.extraPersonRate);
-      const epNights = n(b.extraPersonNights) || nights;
-      const desc = epCnt > 0 && epRate > 0
-        ? `Extra Person (${epCnt} × ₹${epRate} × ${epNights}N)`
+    const bEpApplied = n(b.extraPersonChargeApplied ?? b.extraPersonChargesApplied);
+    const bEpCnt = n(b.extraPersonCount);
+    const bEpRate = n(b.extraPersonRate);
+    const bEpNights = Math.max(1, n(b.extraPersonNights) || nights);
+    const bEpAmt =
+      bEpApplied > 0
+        ? bEpApplied
+        : b.hasExtraPerson === true && bEpRate > 0
+        ? r2(Math.max(1, bEpCnt || 1) * bEpRate * bEpNights)
+        : 0;
+    if (b.hasExtraPerson !== false && bEpAmt > 0) {
+      const resolvedCnt = bEpCnt > 0 ? bEpCnt : (bEpRate > 0 ? Math.max(1, Math.round(bEpAmt / (bEpRate * bEpNights))) : 1);
+      const desc = resolvedCnt > 0 && bEpRate > 0
+        ? `Extra Person (${resolvedCnt} × ₹${bEpRate} × ${bEpNights}N)`
         : 'Extra Person Charges';
-      push({ id: `xpax-${b.id}`, kind: 'extra_person', description: desc, amount: n(b.extraPersonChargeApplied), roomNumber: primaryRoom, sourceKey: `xpax:${b.id}` });
+      push({ id: `xpax-${b.id}`, kind: 'extra_person', description: desc, amount: bEpAmt, quantity: resolvedCnt, rate: bEpRate || undefined, nights: bEpNights, roomNumber: primaryRoom, sourceKey: `xpax:${b.id}` });
     }
   }
-  const early = n(c?.earlyCheckInCharge ?? b?.earlyCheckInCharge);
+  const early = isNcStayRec ? 0 : n(c?.earlyCheckInCharge ?? b?.earlyCheckInCharge);
   if (early > 0) {
     push({ id: `early-${c?.id || b?.id}`, kind: 'early_checkin', description: 'Early Check-In Charges', amount: early, roomNumber: primaryRoom, sourceKey: `early:${c?.id || b?.id}` });
+  }
+  const hasExplicitLateLine =
+    (Array.isArray(c?.extraCharges) && c!.extraCharges.some((ec: AnyRec) => kindFromLabel(ec?.category, ec?.sourceType, undefined, ec?.description) === 'late_checkout')) ||
+    (Array.isArray(b?.otherServices) && b!.otherServices.some((sv: AnyRec) => kindFromLabel(undefined, undefined, sv?.serviceType, sv?.description) === 'late_checkout')) ||
+    // A late check-out fee typed in on the checkout screen replaces the recorded one: one late line only.
+    (input.additionalCharges || []).some((ch) => ch?.kind === 'late_checkout');
+  const late = isNcStayRec || hasExplicitLateLine ? 0 : n((c as AnyRec)?.lateCheckOutCharge ?? (b as AnyRec)?.lateCheckOutCharge);
+  if (late > 0) {
+    push({ id: `late-${c?.id || b?.id}`, kind: 'late_checkout', description: 'Late Check-Out Charges', amount: late, roomNumber: primaryRoom, sourceKey: `late:${c?.id || b?.id}` });
   }
 
   // ---------------------------------------------------------------- 2. FOLIO ITEMS
@@ -309,34 +449,115 @@ export function collectStayCharges(input: CollectStayInput): CollectStayResult {
   };
 
   // 2a. POS orders (accurate pre-tax) — first, so they win de-dup
+  const isCancelledPosOrder = (po: AnyRec): boolean =>
+    String(po?.status || '').toLowerCase() === 'cancelled' ||
+    String(po?.status || '').toLowerCase() === 'voided' ||
+    String(po?.kotStatus || '').toLowerCase() === 'cancelled' ||
+    String(po?.kitchenStatus || '').toLowerCase() === 'cancelled';
+
+  // Cancelled / voided POS orders AND POS orders already billed on an active finalized separate
+  // food-only invoice (e.g. INV/2/2026-27-F) must NEVER be re-billed on the reopened Room Folio.
+  const deadPosKeys = new Set<string>();
+  const deadPosOrderNos: string[] = [];
+  const excludedFoodOrderNosNorm = new Set(
+    (input.excludeFoodOrderNumbers || []).map((x) => String(x || '').trim().toLowerCase()).filter(Boolean)
+  );
+  (input.posOrders || []).forEach((po) => {
+    if (!po) return;
+    const orderNoLower = String(po.orderNumber || '').trim().toLowerCase();
+    const isAlreadyInvoicedFood =
+      Boolean(input.excludeAllPriorFood) ||
+      (orderNoLower !== '' && excludedFoodOrderNosNorm.has(orderNoLower));
+    if (!isCancelledPosOrder(po) && !isAlreadyInvoicedFood) return;
+    if (po.id) deadPosKeys.add(`pos:${po.id}`);
+    if (po.orderNumber) {
+      deadPosKeys.add(`pos:${po.orderNumber}`);
+      deadPosOrderNos.push(String(po.orderNumber));
+    }
+  });
+  (input.excludeFoodOrderNumbers || []).forEach((no) => {
+    const clean = String(no || '').trim();
+    if (!clean) return;
+    deadPosKeys.add(`pos:${clean}`);
+    if (!deadPosOrderNos.includes(clean)) deadPosOrderNos.push(clean);
+  });
+  const isDeadPosCharge = (key: string | undefined, description: unknown): boolean => {
+    if (deadPosKeys.size === 0 && !input.excludeAllPriorFood) return false;
+    if (key && deadPosKeys.has(key)) return true;
+    const d = String(description || '');
+    return deadPosOrderNos.some((no) => {
+      if (!no) return false;
+      const esc = no.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      return new RegExp(`#${esc}(?![\\w-])`, 'i').test(d);
+    });
+  };
+
+  const emittedPosKeys = new Set<string>();
+  const emittedPosOrderNos: string[] = [];
+  const isAlreadyEmittedPosCharge = (key: string | undefined, description: unknown): boolean => {
+    if (emittedPosKeys.size === 0) return false;
+    if (key && emittedPosKeys.has(key)) return true;
+    const d = String(description || '');
+    return emittedPosOrderNos.some((no) => {
+      if (!no) return false;
+      const esc = no.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      return new RegExp(`#${esc}(?![\\w-])`, 'i').test(d);
+    });
+  };
+
   (input.posOrders || []).forEach((po) => {
     if (!po || isPaidAtCounter(po) || !belongsToStay(po) || po.isHeld) return;
-    if (
-      String(po.status || '').toLowerCase() === 'cancelled' ||
-      String(po.kotStatus || '').toLowerCase() === 'cancelled' ||
-      String(po.kitchenStatus || '').toLowerCase() === 'cancelled'
-    ) {
+    if (isCancelledPosOrder(po)) {
       return;
     }
-    const items = Array.isArray(po.items)
-      ? po.items
-          .map((it: AnyRec) => {
-            const rawName = String(it.itemName || it.name || 'Item');
-            const v = it.selectedVariant || it.variant;
-            const label = v && !rawName.endsWith(`(${v})`) ? `${rawName} (${v})` : rawName;
-            return `${n(it.quantity ?? it.qty) || 1}x ${label}`;
-          })
-          .join(', ')
-      : '';
+    const orderNoCheck = String(po.orderNumber || '').trim().toLowerCase();
+    if (input.excludeAllPriorFood || (orderNoCheck && excludedFoodOrderNosNorm.has(orderNoCheck))) {
+      return;
+    }
+    const orderNo = String(po.orderNumber || po.id || '').trim();
+    const poDeclaredGstRate = Number(po.gstRate ?? po.taxRate ?? 0);
+    const poDeclaredTax = n(po.taxAmount ?? po.gstAmount);
+    const poExplicitlyWithGst =
+      po.isWithoutGst === false && (poDeclaredGstRate > 0 || poDeclaredTax > 0);
+    const poEffectiveFoodRate = po.isWithoutGst
+      ? 0
+      : poDeclaredGstRate > 0
+      ? poDeclaredGstRate
+      : s.foodGstRate > 0
+      ? s.foodGstRate
+      : poExplicitlyWithGst
+      ? 5
+      : 0;
+    const orderPreTax = posPreTax(po, poEffectiveFoodRate);
+    if (orderPreTax <= 0) return;
+
+    if (po.id) emittedPosKeys.add(`pos:${po.id}`);
+    if (po.orderNumber) {
+      emittedPosKeys.add(`pos:${po.orderNumber}`);
+      emittedPosOrderNos.push(String(po.orderNumber));
+    }
+
+    const poDate = String(po.date || po.createdAt || po.dateTime || '').slice(0, 10);
+    const poRoom = String(po.roomNumber || primaryRoom);
+
+    // Client rule: Combined Room + Food folio carries ONLY a clean Food summary line
+    // (Food Bill / Order # + pre-tax amount), NEVER individual dishes. Full item-wise dishes
+    // are expanded exclusively on Separate Food Bills (food_only / -F).
     push({
       id: String(po.id || po.orderNumber),
       kind: 'food',
-      description: `Food Bill — Order #${po.orderNumber || po.id}${po.isWithoutGst ? ' [GST Exempt]' : ''}`,
-      amount: posPreTax(po, po.isWithoutGst ? 0 : s.foodGstRate),
-      date: String(po.date || po.createdAt || po.dateTime || '').slice(0, 10),
-      roomNumber: String(po.roomNumber || primaryRoom),
+      description: `Food Bill — Order #${orderNo}${po.isWithoutGst ? ' [GST Exempt]' : ''}`,
+      orderNo: orderNo || undefined,
+      amount: orderPreTax,
+      date: poDate,
+      roomNumber: poRoom,
       sourceKey: `pos:${po.id || po.orderNumber}`,
       gstExempt: Boolean(po.isWithoutGst),
+      ...(po.isWithoutGst
+        ? { explicitGstRate: 0 }
+        : poExplicitlyWithGst
+        ? { explicitGstRate: poEffectiveFoodRate }
+        : {}),
     });
   });
 
@@ -346,7 +567,7 @@ export function collectStayCharges(input: CollectStayInput): CollectStayResult {
     if (wb.recordType === 'service_allocation') {
       if (wb.isChargeable === false) return;
       const amt = n(wb.chargeAmount ?? wb.configuredAmount);
-      push({ id: String(wb.id), kind: 'service', description: String(wb.serviceName || 'Extra Service'), amount: amt, date: String(wb.date || '').slice(0, 10), roomNumber: String(wb.roomNumber || primaryRoom), sourceKey: `id:${wb.id}` });
+      push({ id: String(wb.id), kind: 'service', description: String(wb.serviceName || 'Extra Service'), amount: amt, date: String(wb.date || '').slice(0, 10), roomNumber: String(wb.roomNumber || primaryRoom), sourceKey: `service:${wb.id}` });
       return;
     }
     const qty = n(wb.quantity) || n(wb.extraChargeableCount);
@@ -388,13 +609,32 @@ export function collectStayCharges(input: CollectStayInput): CollectStayResult {
     if (!ec) return;
     const kind = kindFromLabel(ec.category, ec.sourceType, undefined, ec.description);
     const key = sourceKeyFromId(ec.id, ec.sourceType, ec.sourceId) || `id:${ec.id}`;
+    if (isDeadPosCharge(key, ec.description)) return;
+    if (kind === 'food' && (input.excludeAllPriorFood || isAlreadyEmittedPosCharge(key, ec.description))) return;
     const ecNoGst = Boolean(ec.isWithoutGst || ec.gstExempt || /\[GST Exempt\]/i.test(String(ec.description || '')));
-    // POS folio lines carry GST-inclusive grand total unless explicitly marked GST-exempt
+    const ecExplicitRate =
+      kind === 'food'
+        ? ecNoGst
+          ? 0
+          : n(ec.gstRate ?? ec.taxRate) > 0
+          ? n(ec.gstRate ?? ec.taxRate)
+          : n(ec.taxAmount) > 0
+          ? s.foodGstRate || 5
+          : ec.isWithoutGst === false
+          ? s.foodGstRate || 5
+          : undefined
+        : undefined;
+    const ecEffectiveRate = ecExplicitRate ?? s.foodGstRate;
+    // POS folio lines carry GST-inclusive grand total unless explicitly pre-tax or marked GST-exempt
     const amount =
-      kind === 'food' && !ecNoGst && s.foodGstRate > 0
-        ? ec.taxAmount !== undefined && n(ec.taxAmount) >= 0
+      kind === 'food' && !ecNoGst && ecEffectiveRate > 0
+        ? ec.preTaxAmount !== undefined
+          ? r2(Math.max(0, n(ec.preTaxAmount)))
+          : n(ec.taxAmount) > 0
           ? r2(Math.max(0, n(ec.amount) - n(ec.taxAmount)))
-          : r2(n(ec.amount) / (1 + s.foodGstRate / 100))
+          : ec.amountIncludesGst === false
+          ? n(ec.amount)
+          : r2(n(ec.amount) / (1 + ecEffectiveRate / 100))
         : n(ec.amount);
     push({
       id: String(ec.id),
@@ -405,6 +645,7 @@ export function collectStayCharges(input: CollectStayInput): CollectStayResult {
       roomNumber: primaryRoom,
       sourceKey: key,
       gstExempt: ecNoGst,
+      ...(ecExplicitRate !== undefined ? { explicitGstRate: ecExplicitRate } : {}),
     });
   });
 
@@ -417,15 +658,41 @@ export function collectStayCharges(input: CollectStayInput): CollectStayResult {
     const key =
       fromEc ||
       (kind === 'food' ? `pos:${id}` : kind === 'laundry' ? `laundry:${id}` : kind === 'water' ? `water:${id}` : `id:${id}`);
+    if (isDeadPosCharge(key, sv.description || sv.itemsSummary)) return;
+    if (kind === 'food' && (input.excludeAllPriorFood || isAlreadyEmittedPosCharge(key, sv.description || sv.itemsSummary))) return;
+    const svNoGst = Boolean(sv.isWithoutGst || sv.gstExempt || /\[GST Exempt\]/i.test(String(sv.description || '')));
+    const svExplicitRate =
+      kind === 'food'
+        ? svNoGst
+          ? 0
+          : n(sv.gstRate ?? sv.taxRate) > 0
+          ? n(sv.gstRate ?? sv.taxRate)
+          : n(sv.taxAmount) > 0
+          ? s.foodGstRate || 5
+          : sv.isWithoutGst === false
+          ? s.foodGstRate || 5
+          : undefined
+        : undefined;
+    const svEffectiveRate = svExplicitRate ?? s.foodGstRate;
     const amount =
       kind === 'food'
         ? n(sv.taxAmount) > 0
           ? r2(n(sv.amount) - n(sv.taxAmount))
-          : s.foodGstRate > 0 && /^POS|ORD|KOT/i.test(String(sv.orderNumber || ''))
-          ? r2(n(sv.amount) / (1 + s.foodGstRate / 100))
+          : svEffectiveRate > 0 && /^POS|ORD|KOT/i.test(String(sv.orderNumber || ''))
+          ? r2(n(sv.amount) / (1 + svEffectiveRate / 100))
           : n(sv.amount)
         : n(sv.amount);
-    push({ id, kind, description: String(sv.description || sv.itemsSummary || sv.serviceType || 'Service'), amount, date: String(sv.dateTime || '').slice(0, 10), roomNumber: String(sv.roomNumber || primaryRoom), sourceKey: key });
+    push({
+      id,
+      kind,
+      description: String(sv.description || sv.itemsSummary || sv.serviceType || 'Service'),
+      amount,
+      date: String(sv.dateTime || '').slice(0, 10),
+      roomNumber: String(sv.roomNumber || primaryRoom),
+      sourceKey: key,
+      gstExempt: svNoGst,
+      ...(svExplicitRate !== undefined ? { explicitGstRate: svExplicitRate } : {}),
+    });
   });
 
   // 2f. Brand-new checkout charges
@@ -434,8 +701,24 @@ export function collectStayCharges(input: CollectStayInput): CollectStayResult {
   // ---------------------------------------------------------------- 3. PAYMENTS
   const payments: BillPayment[] = [];
   const seenPay = new Set<string>();
+  const excludedPayIdsSet = new Set(
+    (input.excludePaymentIds || []).map((x) => String(x || '').trim()).filter(Boolean)
+  );
+  const isExcludedFoodPayment = (p: BillPayment): boolean => {
+    if (p.id && excludedPayIdsSet.has(p.id)) return true;
+    if (!input.excludeFoodSettlementPayments) return false;
+    const pid = String(p.id || '').toLowerCase();
+    const note = String(p.note || '').toLowerCase();
+    return (
+      pid.includes('-food-') ||
+      pid.startsWith('pay-food-') ||
+      note.includes('food bill') ||
+      note.includes('pos food')
+    );
+  };
   const addPay = (p: BillPayment) => {
     if (!p || n(p.amount) === 0) return;
+    if (isExcludedFoodPayment(p)) return;
     const key = p.id || `${p.date}|${p.amount}|${p.method}`;
     if (seenPay.has(key)) return;
     seenPay.add(key);
@@ -447,14 +730,15 @@ export function collectStayCharges(input: CollectStayInput): CollectStayResult {
   );
 
   if (hubPayments.length > 0) {
-    const hubSum = r2(hubPayments.reduce((s, p) => s + n(p.amount), 0));
-    const hubHasAdvance = hubPayments.some(
+    const hubAdvPays = hubPayments.filter(
       (p) =>
         p?.paymentType === 'Advance Deposit' ||
         String(p?.id || '').toLowerCase().includes('adv') ||
         String(p?.id || '').toLowerCase().includes('checkin') ||
         String(p?.notes || '').toLowerCase().includes('advance')
     );
+    const hubAdvSum = r2(hubAdvPays.reduce((s, p) => s + n(p.amount), 0));
+    const hubHasAdvance = hubAdvPays.length > 0;
     hubPayments.forEach((p, i) =>
       addPay({
         id: String(p.id || `bp-${i}`),
@@ -465,11 +749,16 @@ export function collectStayCharges(input: CollectStayInput): CollectStayResult {
         note: p.notes,
       })
     );
-    // Include any check-in payments not already represented in booking.payments (deduped by ID / advance match)
+    // Include any check-in payments not already represented in booking.payments (deduped by ID / exact or split advance mirror)
+    const checkinAdvSum = r2(
+      allCheckinPosPays
+        .filter((p: AnyRec) => p?.paymentType === 'Advance Deposit')
+        .reduce((s: number, p: AnyRec) => s + n(p.amount), 0)
+    );
     allCheckinPosPays.forEach((p: AnyRec, i: number) => {
       if (p.paymentType === 'Advance Deposit' && hubHasAdvance) {
-        // Avoid double-counting advance when booking.payments already carries it under a different synthetic ID
-        if (Math.abs(hubSum - n(p.amount)) < 1) return;
+        // Suppress mirrored Advance Deposit whether single or split hybrid (sum of checkin advances matches hubAdvSum)
+        if (Math.abs(hubAdvSum - n(p.amount)) < 0.01 || Math.abs(hubAdvSum - checkinAdvSum) < 0.01) return;
       }
       addPay({
         id: String(p.id || `cp-${i}`),
@@ -504,7 +793,7 @@ export function collectStayCharges(input: CollectStayInput): CollectStayResult {
           String(p.id || '').toLowerCase().includes('checkin') ||
           String(p.notes || '').toLowerCase().includes('advance')
       );
-      if (!ciHasAdvOrCheckin && Math.abs(ciSum - bAdv) >= 1) {
+      if (!ciHasAdvOrCheckin && Math.abs(ciSum - bAdv) >= 0.01) {
         addPay({
           id: `adv-${b?.id || c?.id}`,
           amount: bAdv,
@@ -514,7 +803,10 @@ export function collectStayCharges(input: CollectStayInput): CollectStayResult {
         });
       }
     }
-    if (n(b?.refundAmount) > 0) {
+    const ciHasExplicitRefund = allCheckinPosPays.some(
+      (p) => n(p.amount) < 0 || String(p.paymentType || '').toLowerCase().includes('refund') || String(p.id || '').toLowerCase().startsWith('ref-')
+    );
+    if (n(b?.refundAmount) > 0 && !ciHasExplicitRefund) {
       addPay({ id: `ref-${b?.id}`, amount: -n(b?.refundAmount), method: String(b?.paymentMethod || 'Cash'), date: checkOutDate, note: 'Refund' });
     }
   } else {
@@ -576,4 +868,23 @@ export function collectStayCharges(input: CollectStayInput): CollectStayResult {
     checkOutDate,
     stayIds,
   };
+}
+
+/**
+ * Apply a manual "billable nights" choice from a checkout payload onto stay
+ * records (in place). `undefined` leaves records untouched; 0/null/'' clears
+ * the override so nights fall back to the date-based 6 AM rule.
+ */
+export function applyBillableNightsOverride(
+  value: unknown,
+  ...recs: Array<AnyRec | null | undefined>
+): void {
+  if (value === undefined) return;
+  const n = Math.floor(Number(value));
+  const valid = Number.isFinite(n) && n >= 1 && n <= 366;
+  for (const r of recs) {
+    if (!r) continue;
+    if (valid) r.billableNightsOverride = n;
+    else delete r.billableNightsOverride;
+  }
 }

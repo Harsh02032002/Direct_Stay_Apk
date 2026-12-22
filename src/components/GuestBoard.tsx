@@ -57,6 +57,7 @@ export interface BoardActions {
   onEditStay: (b: Booking) => void;
   onPrintGrc: (item: BoardItem) => void;
   onExtend: (b: Booking) => void;
+  onLateCheckOut?: (b: Booking) => void;
   onTransfer: (b: Booking) => void;
   onWater: (b: Booking) => void;
   onEditCheckout: (item: BoardItem) => void;
@@ -462,7 +463,8 @@ const StayDetailSheet: React.FC<{
     if (item.bill.balance > 0) buttons.push({ label: 'Settle', tone: 'gold', onPress: () => afterClose(() => actions.onSettle(item)) });
     buttons.push({ label: 'Check-out', tone: 'dark', onPress: () => afterClose(() => actions.onCheckout(b)) });
     buttons.push({ label: 'Edit stay', onPress: () => afterClose(() => actions.onEditStay(b)) });
-    buttons.push({ label: 'Extend', onPress: () => afterClose(() => actions.onExtend(b)) });
+    buttons.push({ label: 'Continue / Extend', onPress: () => afterClose(() => actions.onExtend(b)) });
+    if (actions.onLateCheckOut) buttons.push({ label: 'Late check-out', onPress: () => afterClose(() => actions.onLateCheckOut!(b)) });
     buttons.push({ label: 'Transfer room', onPress: () => afterClose(() => actions.onTransfer(b)) });
     buttons.push({ label: 'Water', onPress: () => afterClose(() => actions.onWater(b)) });
     buttons.push({ label: 'Print GRC', onPress: () => afterClose(() => actions.onPrintGrc(item)) });
