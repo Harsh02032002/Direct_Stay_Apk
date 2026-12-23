@@ -299,7 +299,8 @@ export function collectStayCharges(input: CollectStayInput): CollectStayResult {
     // No explicit link: same room AND date inside the stay window AND (if both known) same guest
     const rn = String(rec.roomNumber || '');
     if (!rn || !roomNumbers.includes(rn)) return false;
-    const d = String(rec.date || rec.createdAt || rec.dateTime || '').slice(0, 10);
+    // Some screens saved the date as "23/12/2026, 11:18:31 am"; compare it as 2026-12-23.
+    const d = folioDayIso(rec.date || rec.createdAt || rec.dateTime);
     if (d && checkInDate && d < checkInDate) return false;
     if (d && checkOutDate && d > checkOutDate) return false;
     const g = String(rec.guestName || rec.customerName || '').toLowerCase().trim();
@@ -368,16 +369,37 @@ export function collectStayCharges(input: CollectStayInput): CollectStayResult {
   });
 
   // 2c. Guest laundry billed to room
+  // Laundry orders of this stay, so the copy a laundry screen also wrote into the booking's services
+  // (SRV-LND-*) is billed once, under the order's key. Same rule as the web PMS.
+  const emittedLaundry: Array<{ key: string; id: string; orderNumber: string; ts: number; amount: number; room: string; used: boolean }> = [];
+  const laundryKeyByServiceId = new Map<string, string>();
+  const pairedLaundryKeyFor = (rec: AnyRec, recId: string): string | undefined => {
+    if (!recId) return undefined;
+    if (laundryKeyByServiceId.has(recId)) return laundryKeyByServiceId.get(recId);
+    const k = pairLaundryService(emittedLaundry, rec, recId, n(rec.amount));
+    if (k) laundryKeyByServiceId.set(recId, k);
+    return k;
+  };
   (input.laundryOrders || []).forEach((lo) => {
     if (!lo || lo.orderType === 'Hotel Linen Laundry' || !belongsToStay(lo)) return;
     if (String(lo.paymentStatus || '').toLowerCase() === 'paid' && !String(lo.paymentStatus).toLowerCase().includes('room')) return;
     if (String(lo.paymentStatus || '').toLowerCase().includes('complimentary')) return;
+    const tsMatch = String(lo.id || '').match(/^LND-(\d{13})$/);
+    emittedLaundry.push({
+      key: `laundry:${lo.id || lo.orderNumber}`,
+      id: String(lo.id || ''),
+      orderNumber: String(lo.orderNumber || ''),
+      ts: tsMatch ? Number(tsMatch[1]) : 0,
+      amount: n(lo.totalAmount),
+      room: String(lo.roomNumber || ''),
+      used: false,
+    });
     push({
       id: String(lo.id || lo.orderNumber),
       kind: 'laundry',
       description: `Laundry — Order #${lo.orderNumber || lo.id}`,
       amount: n(lo.totalAmount),
-      date: String(lo.date || '').slice(0, 10),
+      date: folioDayIso(lo.date),
       roomNumber: String(lo.roomNumber || primaryRoom),
       sourceKey: `laundry:${lo.id || lo.orderNumber}`,
     });
@@ -387,7 +409,10 @@ export function collectStayCharges(input: CollectStayInput): CollectStayResult {
   (Array.isArray(c?.extraCharges) ? c!.extraCharges : []).forEach((ec: AnyRec) => {
     if (!ec) return;
     const kind = kindFromLabel(ec.category, ec.sourceType, undefined, ec.description);
-    const key = sourceKeyFromId(ec.id, ec.sourceType, ec.sourceId) || `id:${ec.id}`;
+    const key =
+      (kind === 'laundry' ? pairedLaundryKeyFor(ec, String(ec.id || '')) : undefined) ||
+      sourceKeyFromId(ec.id, ec.sourceType, ec.sourceId) ||
+      `id:${ec.id}`;
     const ecNoGst = Boolean(ec.isWithoutGst || ec.gstExempt || /\[GST Exempt\]/i.test(String(ec.description || '')));
     // POS folio lines carry GST-inclusive grand total unless explicitly marked GST-exempt
     const amount =
@@ -414,7 +439,9 @@ export function collectStayCharges(input: CollectStayInput): CollectStayResult {
     const kind = kindFromLabel(undefined, undefined, sv.serviceType, sv.description);
     const id = String(sv.id || sv.orderNumber || '');
     const fromEc = sourceKeyFromId(id);
+    const pairedLaundryKey = kind === 'laundry' ? pairedLaundryKeyFor(sv, id) : undefined;
     const key =
+      pairedLaundryKey ||
       fromEc ||
       (kind === 'food' ? `pos:${id}` : kind === 'laundry' ? `laundry:${id}` : kind === 'water' ? `water:${id}` : `id:${id}`);
     const amount =
@@ -576,4 +603,54 @@ export function collectStayCharges(input: CollectStayInput): CollectStayResult {
     checkOutDate,
     stayIds,
   };
+}
+
+/** A folio date as YYYY-MM-DD; also reads the Indian "DD/MM/YYYY, hh:mm am" form some screens saved. */
+export function folioDayIso(v: unknown): string {
+  const raw = String(v ?? '').trim();
+  if (!raw) return '';
+  if (/^\d{4}-\d{2}-\d{2}/.test(raw)) return raw.slice(0, 10);
+  const m = raw.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+  if (m) return `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+  return raw.slice(0, 10);
+}
+
+/**
+ * The booking-services copy of a laundry order (written by the same click) is the same charge. It is
+ * recognised by an explicit link, or, for older records, by the same room and amount and an id stamped
+ * within two seconds of the order's (LND-<ms> and SRV-LND-<ms>). Returns the order's key, or undefined.
+ */
+function pairLaundryService(
+  emitted: Array<{ key: string; id: string; orderNumber: string; ts: number; amount: number; room: string; used: boolean }>,
+  sv: AnyRec,
+  svId: string,
+  svAmount: number
+): string | undefined {
+  if (emitted.length === 0) return undefined;
+  const linkIds = [sv.sourceId, sv.laundryOrderId].filter(Boolean).map(String);
+  const svOrderNo = String(sv.orderNumber || '');
+  let hit = emitted.find(
+    (e) =>
+      !e.used &&
+      ((e.id && (linkIds.includes(e.id) || svId === `SRV-${e.id}`)) ||
+        (e.orderNumber && svOrderNo && svOrderNo === e.orderNumber))
+  );
+  if (!hit) {
+    const m = svId.match(/^SRV-LND-(\d{13})$/);
+    if (m) {
+      const ts = Number(m[1]);
+      const room = String(sv.roomNumber || '');
+      hit = emitted.find(
+        (e) =>
+          !e.used &&
+          e.ts > 0 &&
+          Math.abs(e.ts - ts) <= 2000 &&
+          Math.abs(e.amount - svAmount) < 0.01 &&
+          (!room || !e.room || room === e.room)
+      );
+    }
+  }
+  if (!hit) return undefined;
+  hit.used = true;
+  return hit.key;
 }
