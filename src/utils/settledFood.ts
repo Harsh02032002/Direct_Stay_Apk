@@ -47,3 +47,40 @@ export function excludeSettledFoodOrders(
     return t > cutoffMs;
   });
 }
+
+/**
+ * Money still owed on a stay's separate food bills (-F). Those bills are not part of the room
+ * check-out total, so the check-out screen must remind staff to collect them.
+ */
+export function pendingSeparateFoodBills(
+  invoices: Invoice[],
+  stayIds: Array<string | undefined | null>
+): { due: number; numbers: string[] } {
+  const ids = new Set(stayIds.filter(Boolean).map(String));
+  let due = 0;
+  const numbers: string[] = [];
+  if (ids.size === 0) return { due, numbers };
+  invoices.forEach((inv: any) => {
+    if (!inv || String(inv.id || '').startsWith('FOLIO-')) return;
+    const status = String(inv.invoiceStatus || '').toLowerCase();
+    if (status === 'superseded' || status === 'cancelled' || inv.isSuperseded || inv.isCancelled) return;
+    if (inv.documentType === 'CreditNote' || inv.invoiceType === 'Credit Note' || inv.isCreditNote) return;
+    const isFood =
+      String(inv.invoiceNumber || '').toUpperCase().endsWith('-F') ||
+      String(inv.invoiceScope || '').toLowerCase() === 'food_only' ||
+      String(inv.id || '').startsWith('INV-FOOD-');
+    if (!isFood) return;
+    if (!(ids.has(String(inv.bookingId || '')) || ids.has(String(inv.checkInId || inv.checkinId || '')))) return;
+    const gross = Math.max(0, Number(inv.finalAmount ?? inv.grandTotal ?? inv.totalAmount ?? 0) || 0);
+    const paid = Math.max(
+      0,
+      Number(inv.paidAmount ?? inv.amountPaid ?? (String(inv.paymentStatus || '').toLowerCase() === 'paid' ? gross : 0)) || 0
+    );
+    const owed = Math.round((gross - paid) * 100) / 100;
+    if (owed > 0.009) {
+      due = Math.round((due + owed) * 100) / 100;
+      numbers.push(String(inv.invoiceNumber || inv.id || ''));
+    }
+  });
+  return { due, numbers };
+}

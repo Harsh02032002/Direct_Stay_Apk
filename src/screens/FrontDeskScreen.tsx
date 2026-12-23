@@ -83,7 +83,7 @@ import { toast } from '../utils/toast';
 import { findGuestIdFromProfileApi, resolveMediaUri, saveGuestIdToProfileApi } from '../api/directStayApi';
 import { EditCheckoutSheet, EditCheckoutTarget } from '../components/EditCheckoutSheet';
 import { BoardActions, BoardItem, BoardTab, GuestBoard } from '../components/GuestBoard';
-import { excludeSettledFoodOrders } from '../utils/settledFood';
+import { excludeSettledFoodOrders, pendingSeparateFoodBills } from '../utils/settledFood';
 import { PaymentModeDetailsCard, getPaymentChoices } from '../components/PaymentModeDetailsCard';
 
 import { addDaysIst, getTodayIst, getTomorrowIst } from '../utils/reportingDates';
@@ -4777,6 +4777,26 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
         onClose={() => setCheckoutTarget(null)}
         onConfirmCheckout={async (payload) => {
           const target = checkoutTarget;
+          if (target) {
+            const pendingFood = pendingSeparateFoodBills(state.invoices, [
+              target.id,
+              state.checkins.find((c) => c.bookingId === target.id || c.id === target.id)?.id,
+            ]);
+            if (pendingFood.due > 0) {
+              const goOn = await new Promise<boolean>((resolve) =>
+                Alert.alert(
+                  'Food bill not paid',
+                  `Separate Food Bill ${pendingFood.numbers.join(', ')} still has ₹${pendingFood.due.toLocaleString('en-IN')} to collect. It is not in this check-out total.\n\nCollect it first from Invoices → Record Payment.`,
+                  [
+                    { text: 'Cancel', style: 'cancel', onPress: () => resolve(false) },
+                    { text: 'Guest will pay later', onPress: () => resolve(true) },
+                  ],
+                  { cancelable: true, onDismiss: () => resolve(false) }
+                )
+              );
+              if (!goOn) return;
+            }
+          }
           const res = await performCheckout(payload);
           if (res.ok) {
             setCheckoutTarget(null);
