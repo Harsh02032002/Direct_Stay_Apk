@@ -11,6 +11,7 @@ import {
 import { foodAdvanceView } from '../utils/foodAdvance';
 import { CheckCircle2, Plus, Sparkles, UtensilsCrossed, Boxes, Globe2, Droplets } from 'lucide-react-native';
 import { usePms } from '../context/PmsContext';
+import { LinenLaundryDesk } from './LinenLaundryModule';
 import { COLORS } from '../theme/colors';
 import { SubTabStrip } from '../components/SubTabStrip';
 import { DateFilterBar, matchesQuickDateFilter, QuickDateFilter } from '../components/DateFilterBar';
@@ -422,9 +423,11 @@ export const ServiceStoreModulesScreen: React.FC<Props> = ({ moduleId, initialSu
             </View>
           )}
 
+          {hkTab === 'laundry' && <LinenLaundryDesk />}
+
           {hkTab === 'laundry' && (
             <View style={styles.card}>
-              <Text style={styles.cardTitle}>Laundry & Linen Orders</Text>
+              <Text style={styles.cardTitle}>Guest Laundry (charged to room)</Text>
               <View style={styles.twoCol}>
                 <TextInput
                   value={hkRoom}

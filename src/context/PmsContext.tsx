@@ -37,6 +37,8 @@ import {
   authoritativePosOrderV2Api,
   authoritativeReviseCheckoutV2Api,
   authoritativeExtendStayV2Api,
+  linenLaundryActionApi,
+  payExpenseV2Api,
   authoritativeLateCheckoutV2Api,
   authoritativeUndoCheckoutV2Api,
   createExpenseV2Api,
@@ -205,6 +207,9 @@ interface PmsContextValue {
     allowCreditCheckout?: boolean;
   }) => Promise<{ ok: boolean; invoice?: Invoice; foodInvoice?: Invoice; error?: string }>;
   reviseCheckoutFull: (payload: Record<string, any>) => Promise<{ ok: boolean; error?: string }>;
+  /** Hotel linen laundry action on the server (same as /admin). */
+  runLinenAction: (action: string, body: Record<string, any>) => Promise<{ ok: boolean; data?: any; error?: string }>;
+  payLaundryExpense: (expenseId: string, amount: number, paymentMethod: string) => Promise<{ ok: boolean; error?: string }>;
   extendStay: (input: {
     stayId: string;
     newCheckOutDate: string;
@@ -2315,6 +2320,37 @@ export const PmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return { ok: false, error: res.error || 'Could not revise checkout on server.' };
   };
 
+  // Linen laundry: the server owns the counts. Merge the rows it changed (by id) so the screen updates at once.
+  const upsertById = (prev: any[], changed: any) => {
+    if (!Array.isArray(changed) || !changed.length) return prev;
+    const map = new Map(changed.filter((x: any) => x && x.id).map((x: any) => [String(x.id), x]));
+    const out = prev.map((x: any) => (map.has(String(x.id)) ? map.get(String(x.id)) : x));
+    const have = new Set(prev.map((x: any) => String(x.id)));
+    for (const x of changed) if (x && x.id && !have.has(String(x.id))) out.unshift(x);
+    return out;
+  };
+  const runLinenAction: PmsContextValue['runLinenAction'] = async (action, body) => {
+    if (!session) return { ok: false, error: 'Not authenticated' };
+    const res = await linenLaundryActionApi(session, action, body);
+    if (!res.ok) return { ok: false, error: res.error || 'Could not save the laundry change.' };
+    const d = res.data || {};
+    setState((prev) => ({
+      ...prev,
+      inventoryProducts: upsertById(prev.inventoryProducts, d.inventoryProducts),
+      laundryOrders: upsertById(prev.laundryOrders, d.laundryOrders),
+      expenses: upsertById(prev.expenses, d.expenses),
+    }));
+    return { ok: true, data: d };
+  };
+  const payLaundryExpense: PmsContextValue['payLaundryExpense'] = async (expenseId, amount, paymentMethod) => {
+    if (!session) return { ok: false, error: 'Not authenticated' };
+    const res = await payExpenseV2Api(session, expenseId, { amount: amount > 0 ? amount : undefined, paymentMethod });
+    if (!res.ok) return { ok: false, error: res.error };
+    const exp = res.data?.expense;
+    if (exp) setState((prev) => ({ ...prev, expenses: upsertById(prev.expenses, [exp]) }));
+    return { ok: true };
+  };
+
   // Continue / Extend Stay and Late Check-Out use the same server endpoints as /admin. The server checks the
   // room is free, keeps the booking and payments, writes the audit log; the app then reloads from the server.
   const extendStay: PmsContextValue['extendStay'] = async (input) => {
@@ -3567,6 +3603,8 @@ export const PmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         performCheckout,
         reviseCheckout,
         extendStay,
+        runLinenAction,
+        payLaundryExpense,
         setLateCheckOut,
         reviseCheckoutFull,
         generateSeparateOrNewInvoice,

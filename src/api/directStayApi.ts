@@ -1201,3 +1201,59 @@ export async function saveGuestIdToProfileApi(
     return false;
   }
 }
+
+/**
+ * Hotel linen laundry, same server actions as /admin (Housekeeping → Laundry → Linen Stock):
+ * setup | issue | collect | send | stage | receive | cost | adjust | writeoff.
+ * The server moves the pieces under its lock and returns the changed rows.
+ */
+export async function linenLaundryActionApi(
+  session: AdminSession,
+  action: string,
+  body: Record<string, any>,
+  apiBaseUrl: string = LIVE_API_BASE_URL
+): Promise<{ ok: boolean; data?: any; error?: string; status?: number }> {
+  try {
+    const idem = `mob-lin-${session.hotelId}-${action}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const res = await fetch(`${apiBaseUrl}/api/laundry/linen/${encodeURIComponent(action)}`, {
+      method: 'POST',
+      headers: { ...buildAuthHeaders(session), 'x-idempotency-key': idem },
+      body: JSON.stringify({ hotelId: session.hotelId, idempotencyKey: idem, ...body }),
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok || json?.success === false) {
+      return { ok: false, status: res.status, error: json?.error || `Laundry change failed (${res.status})` };
+    }
+    return { ok: true, data: json };
+  } catch (err: any) {
+    return { ok: false, error: err?.message || 'Network error saving the laundry change' };
+  }
+}
+
+/** Same /admin endpoint: pay a laundry (or any approved) expense. */
+export async function payExpenseV2Api(
+  session: AdminSession,
+  expenseId: string,
+  body: { amount?: number; paymentMethod: string },
+  apiBaseUrl: string = LIVE_API_BASE_URL
+): Promise<{ ok: boolean; data?: any; error?: string }> {
+  try {
+    const requestId = `mob-lpay-${session.hotelId}-${Date.now()}`;
+    const res = await fetch(`${apiBaseUrl}/api/finance/expenses/${encodeURIComponent(expenseId)}/pay`, {
+      method: 'POST',
+      headers: { ...buildAuthHeaders(session), 'x-idempotency-key': requestId },
+      body: JSON.stringify({
+        hotelId: session.hotelId,
+        amount: body.amount,
+        paymentMethod: body.paymentMethod,
+        paymentSource: body.paymentMethod === 'Cash' ? 'Cash Drawer' : 'Bank Account',
+        requestId,
+      }),
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok || json?.success === false) return { ok: false, error: json?.error || `Payment failed (${res.status})` };
+    return { ok: true, data: json };
+  } catch (err: any) {
+    return { ok: false, error: err?.message || 'Network error saving the payment' };
+  }
+}
