@@ -446,7 +446,7 @@ export const RoomsScreen: React.FC<RoomsScreenProps> = ({ initialSubTab, initial
       )}
 
       {/* Room Quick Update Modal */}
-      <Modal visible={Boolean(selectedRoom)} transparent animationType="fade">
+      <Modal visible={Boolean(selectedRoom)} onRequestClose={() => setSelectedRoom(null)} transparent animationType="fade">
         <View style={styles.modalBackdrop}>
           <View style={styles.modalCard}>
             {selectedRoom && (
@@ -518,7 +518,7 @@ export const RoomsScreen: React.FC<RoomsScreenProps> = ({ initialSubTab, initial
       </Modal>
 
       {/* Add Room / Bulk Room Creation Modal */}
-      <Modal visible={addModalOpen} transparent animationType="fade">
+      <Modal visible={addModalOpen} onRequestClose={() => setAddModalOpen(false)} transparent animationType="fade">
         <KeyboardAvoidingView
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
           style={styles.modalBackdrop}

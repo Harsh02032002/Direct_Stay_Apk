@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -10,6 +10,7 @@ import {
   Alert,
   Share,
 } from 'react-native';
+import { registerBackHandler } from '../utils/backStack';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   ArrowLeft,
@@ -76,6 +77,18 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
   } = usePms();
 
   const [activeReport, setActiveReport] = useState<ReportViewId | null>(initialReportId || null);
+  // Android Back: close the open report before leaving Reports.
+  const activeReportRef = useRef(activeReport);
+  activeReportRef.current = activeReport;
+  useEffect(
+    () =>
+      registerBackHandler(() => {
+        if (!activeReportRef.current) return false;
+        setActiveReport(null);
+        return true;
+      }),
+    []
+  );
   const [hubQuery, setHubQuery] = useState('');
   const [hubCategory, setHubCategory] = useState<HubCategoryFilter>('All');
   const [favouriteIds, setFavouriteIds] = useState<string[]>([]);

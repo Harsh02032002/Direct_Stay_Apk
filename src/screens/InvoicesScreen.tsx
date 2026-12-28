@@ -684,7 +684,7 @@ export const InvoicesScreen: React.FC = () => {
       </ScrollView>
 
       {/* HOTEL M M PRESTIGE Ledger Invoice Preview Modal */}
-      <Modal visible={Boolean(viewingInvoice)} transparent animationType="slide">
+      <Modal visible={Boolean(viewingInvoice)} onRequestClose={() => setViewingInvoice(null)} transparent animationType="slide">
         <View style={styles.modalBackdrop}>
           <View style={[styles.modalCard, { maxHeight: '92%' }]}>
             {viewingInvoice &&
@@ -1068,7 +1068,7 @@ export const InvoicesScreen: React.FC = () => {
       </Modal>
 
       {/* Email Invoice Recipient Modal */}
-      <Modal visible={Boolean(emailPromptInv)} transparent animationType="fade">
+      <Modal visible={Boolean(emailPromptInv)} onRequestClose={() => setEmailPromptInv(null)} transparent animationType="fade">
         <View style={styles.modalBackdrop}>
           <View style={[styles.modalCard, { padding: 18 }]}>
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
@@ -1120,7 +1120,7 @@ export const InvoicesScreen: React.FC = () => {
       </Modal>
 
       {/* Generate Official / Separate Invoice Modal (Single ☑ GST Invoice Checkbox Only!) */}
-      <Modal visible={generatorOpen} transparent animationType="slide">
+      <Modal visible={generatorOpen} onRequestClose={() => setGeneratorOpen(false)} transparent animationType="slide">
         <View style={styles.modalBackdrop}>
           <View style={styles.modalCard}>
             <View style={styles.previewTopBar}>

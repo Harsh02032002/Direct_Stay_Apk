@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
   Text,
@@ -10,6 +10,7 @@ import {
   Modal,
   Image,
 } from 'react-native';
+import { registerBackHandler } from '../utils/backStack';
 import {
   Calendar,
   CalendarPlus,
@@ -159,6 +160,18 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
   const normalizeSubMode = (m?: FrontSubMode): FrontSubMode =>
     m === 'advance' ? 'checkin' : m || 'board';
   const [subMode, setSubMode] = useState<FrontSubMode>(normalizeSubMode(initialSubMode));
+  // Android Back: from a Front Desk sub screen go back to the board first.
+  const subModeRef = useRef(subMode);
+  subModeRef.current = subMode;
+  useEffect(
+    () =>
+      registerBackHandler(() => {
+        if (subModeRef.current === 'board') return false;
+        setSubMode('board');
+        return true;
+      }),
+    []
+  );
 
   useEffect(() => {
     if (initialSubMode) {
@@ -4444,7 +4457,7 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
       )}
 
       {/* Water Bottle Calculation Modal (Quick Launch from In-House Card) */}
-      <Modal visible={waterModalOpen} transparent animationType="slide">
+      <Modal visible={waterModalOpen} onRequestClose={() => setWaterModalOpen(false)} transparent animationType="slide">
         <View style={styles.modalBackdrop}>
           <View style={styles.modalSheet}>
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
@@ -4517,7 +4530,7 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
       </Modal>
 
       {/* Room Transfer Modal */}
-      <Modal visible={Boolean(transferTarget)} transparent animationType="fade">
+      <Modal visible={Boolean(transferTarget)} onRequestClose={() => setTransferTarget(null)} transparent animationType="fade">
         <View style={styles.modalBackdrop}>
           <View style={styles.modalSheet}>
             {transferTarget && (
@@ -4595,7 +4608,7 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
       <StayTariffSheet target={stayTariffTarget} onClose={() => setStayTariffTarget(null)} />
 
       {/* Extend Stay Modal (with Calendar Picker) */}
-      <Modal visible={Boolean(extendTarget)} transparent animationType="fade">
+      <Modal visible={Boolean(extendTarget)} onRequestClose={() => setExtendTarget(null)} transparent animationType="fade">
         <View style={styles.modalBackdrop}>
           <View style={styles.modalSheet}>
             {extendTarget && (
@@ -4648,7 +4661,7 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
       </Modal>
 
       {/* Cancel / No-Show In-App Confirmation Modal (Works on Web & Android) */}
-      <Modal visible={Boolean(statusConfirmTarget)} transparent animationType="fade">
+      <Modal visible={Boolean(statusConfirmTarget)} onRequestClose={() => setStatusConfirmTarget(null)} transparent animationType="fade">
         <View style={styles.modalBackdrop}>
           <View style={styles.modalSheet}>
             {statusConfirmTarget ? (
@@ -4696,7 +4709,7 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
       </Modal>
 
       {/* Undo Checkout Confirmation Modal */}
-      <Modal visible={Boolean(undoConfirmTarget)} transparent animationType="fade">
+      <Modal visible={Boolean(undoConfirmTarget)} onRequestClose={() => setUndoConfirmTarget(null)} transparent animationType="fade">
         <View style={styles.modalBackdrop}>
           <View style={styles.modalSheet}>
             {undoConfirmTarget ? (

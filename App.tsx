@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   View,
@@ -7,6 +7,7 @@ import {
   StyleSheet,
   KeyboardAvoidingView,
   Platform,
+  BackHandler,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -41,6 +42,7 @@ import { resolveAllowedTabs, canOpenModule, firstAllowedModule } from './src/uti
 import { COLORS } from './src/theme/colors';
 import { registerDevicePush, listenForNotificationTaps } from './src/utils/pushNotifications';
 import { LIVE_API_BASE_URL, buildAuthHeaders } from './src/api/directStayApi';
+import { runScreenBackHandlers } from './src/utils/backStack';
 
 // Ensure EVERY Alert.alert across all 17 modules visibly surfaces as a Toast (especially on Web where RNW Alert is a no-op)
 const originalAlert = Alert.alert.bind(Alert);
@@ -109,6 +111,54 @@ const AdminMobileShell: React.FC = () => {
   const [reportNavTick, setReportNavTick] = useState(0);
   const [propertyModalOpen, setPropertyModalOpen] = useState(false);
   const [searchModalOpen, setSearchModalOpen] = useState(false);
+
+  // Android Back button. Open popups close themselves (Modal onRequestClose).
+  // Then: the screen's own step back (e.g. Front Desk sub screen -> board),
+  // then the previous module, then Dashboard, and on Dashboard ask before closing.
+  const moduleHistoryRef = useRef<AdminModuleId[]>([]);
+  const prevModuleRef = useRef<AdminModuleId>(activeModule);
+  const goingBackRef = useRef(false);
+  useEffect(() => {
+    const prev = prevModuleRef.current;
+    if (prev === activeModule) return;
+    if (goingBackRef.current) {
+      goingBackRef.current = false;
+    } else {
+      moduleHistoryRef.current = [...moduleHistoryRef.current.filter((m) => m !== prev && m !== activeModule), prev].slice(-15);
+    }
+    prevModuleRef.current = activeModule;
+  }, [activeModule]);
+  const backStateRef = useRef({ activeModule, allowedTabs, signedIn: false });
+  backStateRef.current = { activeModule, allowedTabs, signedIn: Boolean(session) };
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      const cur = backStateRef.current;
+      if (!cur.signedIn) return false;
+      if (runScreenBackHandlers()) return true;
+      const hist = moduleHistoryRef.current;
+      while (hist.length > 0) {
+        const prev = hist.pop() as AdminModuleId;
+        if (prev !== cur.activeModule && canOpenModule(cur.allowedTabs, prev)) {
+          goingBackRef.current = true;
+          setActiveModule(prev);
+          return true;
+        }
+      }
+      const home: AdminModuleId = canOpenModule(cur.allowedTabs, 'dashboard') ? 'dashboard' : firstAllowedModule(cur.allowedTabs);
+      if (cur.activeModule !== home) {
+        goingBackRef.current = true;
+        setActiveModule(home);
+        return true;
+      }
+      originalAlert('Close DirectStay?', 'Do you want to close the app?', [
+        { text: 'Stay', style: 'cancel' },
+        { text: 'Close', style: 'destructive', onPress: () => BackHandler.exitApp() },
+      ]);
+      return true;
+    });
+    return () => sub.remove();
+  }, []);
 
   useEffect(() => {
     AsyncStorage.getItem(RECENT_MODS_KEY)
