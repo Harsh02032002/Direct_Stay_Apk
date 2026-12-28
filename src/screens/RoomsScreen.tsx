@@ -18,6 +18,7 @@ import { COLORS } from '../theme/colors';
 import { Room, RoomStatus } from '../types/pms';
 import { SubTabStrip } from '../components/SubTabStrip';
 import { withStandaloneCheckins } from '../utils/dashboardMetrics';
+import { BanquetHallsTab } from './BanquetModule';
 
 const STATUS_FILTERS: Array<'All' | RoomStatus> = [
   'All',
@@ -50,18 +51,18 @@ interface RoomsScreenProps {
 }
 
 export const RoomsScreen: React.FC<RoomsScreenProps> = ({ initialSubTab, initialNavTick }) => {
-  const { state, updateRoomStatusOrRate, addRoomEntity, addBulkRooms, updateRoomAmenities } = usePms();
+  const { state, hotelProfile, updateRoomStatusOrRate, addRoomEntity, addBulkRooms, updateRoomAmenities } = usePms();
   // Walk-in check-ins have no booking record; include them like web /admin does.
   const allBookings = React.useMemo(() => withStandaloneCheckins(state).bookings, [state]);
   const { width } = useWindowDimensions();
   const cardWidth = Math.floor((width - 24 - 10) / 2);
 
   const [subTab, setSubTab] = useState<
-    'rack' | 'categories' | 'buildingFloor' | 'amenities' | 'blocked' | 'packages'
+    'rack' | 'categories' | 'banquet' | 'buildingFloor' | 'amenities' | 'blocked' | 'packages'
   >('rack');
 
   useEffect(() => {
-    const valid = ['rack', 'categories', 'buildingFloor', 'amenities', 'blocked', 'packages'];
+    const valid = ['rack', 'categories', 'banquet', 'buildingFloor', 'amenities', 'blocked', 'packages'];
     if (initialSubTab && valid.includes(initialSubTab)) {
       setSubTab(initialSubTab as any);
     }
@@ -154,6 +155,7 @@ export const RoomsScreen: React.FC<RoomsScreenProps> = ({ initialSubTab, initial
         tabs={[
           { id: 'rack', label: 'Room Status Board', count: state.rooms.length },
           { id: 'categories', label: 'Categories & Rate Plan', count: categorySummary.length },
+          { id: 'banquet', label: 'Banquet Halls', count: Array.isArray((hotelProfile as any)?.banquetHalls) ? (hotelProfile as any).banquetHalls.length : 0 },
           { id: 'buildingFloor', label: 'Building & Floor' },
           { id: 'amenities', label: 'Amenities' },
           {
@@ -321,6 +323,8 @@ export const RoomsScreen: React.FC<RoomsScreenProps> = ({ initialSubTab, initial
             })}
           </ScrollView>
         </>
+      ) : subTab === 'banquet' ? (
+        <BanquetHallsTab />
       ) : subTab === 'categories' ? (
         <ScrollView contentContainerStyle={{ padding: 14, gap: 10 }}>
           {categorySummary.map((c) => (

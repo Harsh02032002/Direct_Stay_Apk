@@ -66,6 +66,7 @@ const MODULE_TILES: ModuleTile[] = [
     subs: [
       { id: 'rack', label: 'Room status' },
       { id: 'categories', label: 'Categories & rate plan' },
+      { id: 'banquet', label: 'Banquet halls & bookings' },
       { id: 'buildingFloor', label: 'Building & floor' },
       { id: 'amenities', label: 'Amenities' },
       { id: 'blocked', label: 'Blocked rooms' },

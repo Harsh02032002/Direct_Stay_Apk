@@ -879,6 +879,8 @@ export const PmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         : rm
     );
 
+    const bookingsBefore = state.bookings;
+    const roomsBefore = state.rooms;
     setState((prev) => ({ ...prev, bookings: nextBookings, rooms: nextRooms }));
     setSyncing(true);
     const res = await syncLiveHotelDataApi(session, {
@@ -886,6 +888,12 @@ export const PmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       rooms: nextRooms,
     });
     setSyncing(false);
+    // The server drops a reservation whose room is already taken for those dates (and says so).
+    const clash = (res.roomConflicts || []).find((c) => c.recordId === createdBooking.id);
+    if (clash) {
+      setState((prev) => ({ ...prev, bookings: bookingsBefore, rooms: roomsBefore }));
+      return { ok: false, error: clash.message || 'This room is already taken for these dates.' };
+    }
 
     const guestEmail = String(input.email || createdBooking.email || '').trim();
     if (res.ok && !editingBkg && isValidEmail(guestEmail)) {

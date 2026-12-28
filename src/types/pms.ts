@@ -670,6 +670,8 @@ export interface AppNotificationItem {
 export interface HotelProfile {
   id: string;
   name: string;
+  /** Banquet halls of this hotel (Rooms -> Banquet Halls). */
+  banquetHalls?: any[];
   address?: string;
   state?: string;
   placeOfSupply?: string;

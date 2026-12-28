@@ -89,6 +89,7 @@ import { excludeSettledFoodOrders, pendingSeparateFoodBills } from '../utils/set
 import { PaymentModeDetailsCard, getPaymentChoices } from '../components/PaymentModeDetailsCard';
 
 import { addDaysIst, getTodayIst, getTomorrowIst } from '../utils/reportingDates';
+import { BanquetBookingWizard } from './BanquetModule';
 
 export type FrontSubMode =
   | 'board'
@@ -243,6 +244,7 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
   const [bookingCategory, setBookingCategory] = useState<'individual' | 'group' | 'corporate' | 'event'>('individual');
   const [groupName, setGroupName] = useState('');
   const [eventVenueName, setEventVenueName] = useState('');
+  const [banquetWizardOpen, setBanquetWizardOpen] = useState(false);
   const [stayHours, setStayHours] = useState('3');
   const [selectedAgentId, setSelectedAgentId] = useState('');
   const [manualAgentName, setManualAgentName] = useState('');
@@ -1923,6 +1925,18 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
 
               {bookingCategory === 'event' && (
                 <View style={{ marginTop: 8, padding: 10, borderRadius: 12, backgroundColor: '#FDF8ED', borderWidth: 1, borderColor: COLORS.goldBorder, gap: 6 }}>
+                  <TouchableOpacity
+                    activeOpacity={0.85}
+                    onPress={() => setBanquetWizardOpen(true)}
+                    style={{ padding: 12, borderRadius: 12, backgroundColor: COLORS.goldDark, marginBottom: 4 }}
+                  >
+                    <Text style={{ color: '#FFFFFF', fontWeight: '900', fontSize: 14 }}>Book Banquet Hall ›</Text>
+                    <Text style={{ color: '#FFFFFF', fontSize: 11.5, marginTop: 2 }}>
+                      Choose hall, guests, food and rooms (optional), then guest details and advance.
+                    </Text>
+                  </TouchableOpacity>
+                  <BanquetBookingWizard visible={banquetWizardOpen} onClose={() => setBanquetWizardOpen(false)} />
+                  <Text style={{ fontSize: 11, color: COLORS.textSecondary }}>Only rooms for an event? Continue with the form below.</Text>
                   <Text style={styles.inputLabel}>Event / Function Name</Text>
                   <TextInput
                     value={groupName}
