@@ -3,6 +3,8 @@ package com.directstay.admin
 import android.os.Build
 import android.os.Bundle
 
+import androidx.activity.OnBackPressedCallback
+
 import com.facebook.react.ReactActivity
 import com.facebook.react.ReactActivityDelegate
 import com.facebook.react.defaults.DefaultNewArchitectureEntryPoint.fabricEnabled
@@ -17,6 +19,18 @@ class MainActivity : ReactActivity() {
     // This is required for expo-splash-screen.
     setTheme(R.style.AppTheme);
     super.onCreate(null)
+    // Android 16 (targetSdk 36) no longer calls onBackPressed(); Back only reaches the app
+    // through the back dispatcher. Hand it to React Native so the app's BackHandler runs
+    // (close popup -> previous screen -> "Close DirectStay?") instead of leaving the app.
+    onBackPressedDispatcher.addCallback(this, backCallback)
+  }
+
+  private val backCallback = object : OnBackPressedCallback(true) {
+    override fun handleOnBackPressed() {
+      if (!reactActivityDelegate.onBackPressed()) {
+        invokeDefaultOnBackPressed()
+      }
+    }
   }
 
   /**
@@ -54,8 +68,10 @@ class MainActivity : ReactActivity() {
           return
       }
 
-      // Use the default back button implementation on Android S
-      // because it's doing more than [Activity.moveTaskToBack] in fact.
-      super.invokeDefaultOnBackPressed()
+      // Android S+: the system default (leave the app). Our callback steps aside for this one
+      // press so the dispatcher does not hand it straight back to React Native.
+      backCallback.isEnabled = false
+      onBackPressedDispatcher.onBackPressed()
+      backCallback.isEnabled = true
   }
 }
