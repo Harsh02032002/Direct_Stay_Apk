@@ -214,7 +214,12 @@ export async function syncLiveHotelDataApi(
   session: AdminSession,
   partialData: Partial<PmsStateSnapshot> & Record<string, any>,
   apiBaseUrl: string = LIVE_API_BASE_URL
-): Promise<{ ok: boolean; error?: string }> {
+): Promise<{
+  ok: boolean;
+  error?: string;
+  /** Rows the server did not save because their room is already taken for those dates. */
+  roomConflicts?: Array<{ recordId: string; guestName?: string; message?: string }>;
+}> {
   try {
     const res = await fetch(`${apiBaseUrl}/api/db/sync`, {
       method: 'POST',
@@ -228,7 +233,10 @@ export async function syncLiveHotelDataApi(
     if (!res.ok || json?.success === false) {
       return { ok: false, error: json?.error || `Sync failed (${res.status})` };
     }
-    return { ok: true };
+    return {
+      ok: true,
+      ...(Array.isArray(json?.roomConflicts) && json.roomConflicts.length ? { roomConflicts: json.roomConflicts } : {}),
+    };
   } catch (err: any) {
     return { ok: false, error: err?.message || 'Network sync error' };
   }

@@ -424,6 +424,9 @@ export const MoreModulesScreen: React.FC<MoreModulesScreenProps> = ({
           </View>
         </TouchableOpacity>
       </View>
+      <Text style={{ textAlign: 'center', fontSize: 11, color: COLORS.textMuted, marginTop: 4 }}>
+        DirectStay App build {process.env.EXPO_PUBLIC_BUILD_NUMBER || 'dev'}
+      </Text>
     </ScrollView>
   );
 };

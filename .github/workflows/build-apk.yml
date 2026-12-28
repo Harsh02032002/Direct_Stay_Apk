@@ -79,6 +79,8 @@ jobs:
         run: |
           # Play Store needs a higher versionCode for every upload
           export VERSION_CODE=$((1000 + RUN_NUMBER))
+          # Shown in the app (More -> bottom) so the installed build can be checked.
+          export EXPO_PUBLIC_BUILD_NUMBER=$VERSION_CODE
           echo "versionCode=$VERSION_CODE"
           ./gradlew assembleRelease bundleRelease --no-daemon -Dorg.gradle.jvmargs="-Xmx4096m -XX:MaxMetaspaceSize=1024m"
 
