@@ -63,6 +63,7 @@ import {
   runNightAuditApi,
 } from '../api/directStayApi';
 import { getIstTimestamp, getTodayIst } from '../utils/reportingDates';
+import { nextFoodAdvanceNumber } from '../utils/foodAdvance';
 import {
   BillCharge,
   BillPayment,
@@ -455,12 +456,22 @@ interface PmsContextValue {
     guestName: string;
     phone: string;
     eventDate: string;
+    eventTime?: string;
     guestsCount: number;
+    focPax?: number;
+    ratePerPax?: number;
     menuSummary: string;
+    subtotal?: number;
+    gstEnabled?: boolean;
+    gstRate?: number;
+    gstAmount?: number;
+    cgst?: number;
+    sgst?: number;
     totalAmount: number;
     advanceAmount: number;
     paymentMethod: string;
-  }) => Promise<void>;
+    recordedBy?: string;
+  }) => Promise<{ ok: boolean; bookingNumber?: string; error?: string }>;
   updateRoomAmenities: (roomId: string, amenities: string[]) => Promise<void>;
   updateHotelProfileSettings: (patch: Partial<HotelProfile>) => Promise<void>;
   submitMembershipRenewal: (payload: Record<string, any>) => Promise<{ ok: boolean; renewalRequest?: any; error?: string }>;
@@ -3420,27 +3431,81 @@ export const PmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const addPosAdvanceBooking: PmsContextValue['addPosAdvanceBooking'] = async (input) => {
-    if (!session) return;
+    if (!session) return { ok: false, error: 'Not signed in' };
     const tot = r2(Number(input.totalAmount) || 0);
-    const adv = r2(Number(input.advanceAmount) || 0);
+    const adv = r2(Math.min(tot, Math.max(0, Number(input.advanceAmount) || 0)));
+    const bal = r2(Math.max(0, tot - adv));
+    const today = getTodayIst();
+    const nowIso = new Date().toISOString();
+    const bookingNumber = nextFoodAdvanceNumber(state.posAdvanceBookings || []);
+    const name = input.guestName.trim();
+    const phone = input.phone.trim();
+    const pax = Math.max(1, Number(input.guestsCount) || 1);
+    const menu = input.menuSummary.trim() || 'Custom F&B Order';
+    const method = input.paymentMethod || 'UPI';
+    // Same shape as /admin POS -> Advance Food Booking, so both show the same booking.
     const item = {
-      id: `POSADV-${Date.now()}`,
+      id: `FAB-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      bookingNumber,
+      receiptNumber: `RCP-${bookingNumber.replace(/[^0-9A-Za-z]/g, '')}`,
       hotelId: session.hotelId,
-      guestName: input.guestName.trim(),
-      phone: input.phone.trim(),
-      eventDate: input.eventDate || getTodayIst(),
-      bookingDate: getTodayIst(),
-      guestsCount: Math.max(1, Number(input.guestsCount) || 1),
-      menuSummary: input.menuSummary.trim() || 'Custom F&B Order',
+      bookingDate: today,
+      guestOrGroupName: name,
+      mobile: phone || undefined,
+      tableNumber: 'BANQUET',
+      bookingType: 'Banquet / Party',
+      meals: [] as string[],
+      eventDate: input.eventDate || today,
+      eventTime: input.eventTime?.trim() || undefined,
+      pax,
+      menuCuisine: menu,
+      mealTypes: [] as string[],
+      ratePerPax: Math.max(0, Number(input.ratePerPax) || 0),
+      focPax: Math.max(0, Number(input.focPax) || 0),
+      subtotal: r2(Number(input.subtotal ?? tot) || 0),
+      gstEnabled: Boolean(input.gstEnabled),
+      gstRate: Number(input.gstRate) || 0,
+      gstAmount: r2(Number(input.gstAmount) || 0),
+      cgst: r2(Number(input.cgst) || 0),
+      sgst: r2(Number(input.sgst) || 0),
       totalAmount: tot,
       advanceAmount: adv,
-      balanceAmount: r2(Math.max(0, tot - adv)),
-      paymentMethod: input.paymentMethod || 'UPI',
+      balanceAmount: bal,
+      paymentMethod: method,
+      paymentStatus: adv <= 0 ? 'Unpaid' : bal <= 0.01 ? 'Paid' : 'Partially Paid',
+      payments:
+        adv > 0
+          ? [
+              {
+                id: `FAP-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+                method,
+                amount: adv,
+                date: today,
+                time: new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true }),
+                recordedBy: input.recordedBy || session.username || 'Front Desk',
+                paymentType: 'Advance',
+              },
+            ]
+          : [],
       status: 'Confirmed',
+      confirmedBy: input.recordedBy || session.username || 'Manager',
+      createdAt: nowIso,
+      updatedAt: nowIso,
+      // Old app field names, kept so phones on an older app version still show it.
+      guestName: name,
+      phone,
+      guestsCount: pax,
+      menuSummary: menu,
     };
-    const next = [item, ...state.posAdvanceBookings];
+    const before = state.posAdvanceBookings || [];
+    const next = [item, ...before];
     setState((prev) => ({ ...prev, posAdvanceBookings: next }));
-    await syncLiveHotelDataApi(session, { posAdvanceBookings: next });
+    const res = await syncLiveHotelDataApi(session, { posAdvanceBookings: next });
+    if (!res.ok) {
+      setState((prev) => ({ ...prev, posAdvanceBookings: before }));
+      return { ok: false, error: res.error || 'Could not save on server' };
+    }
+    return { ok: true, bookingNumber };
   };
 
   const updateRoomAmenities: PmsContextValue['updateRoomAmenities'] = async (roomId, amenities) => {

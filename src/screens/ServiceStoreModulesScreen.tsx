@@ -8,6 +8,7 @@ import {
   StyleSheet,
   Alert,
 } from 'react-native';
+import { foodAdvanceView } from '../utils/foodAdvance';
 import { CheckCircle2, Plus, Sparkles, UtensilsCrossed, Boxes, Globe2, Droplets } from 'lucide-react-native';
 import { usePms } from '../context/PmsContext';
 import { COLORS } from '../theme/colors';
@@ -967,7 +968,15 @@ export const ServiceStoreModulesScreen: React.FC<Props> = ({ moduleId, initialSu
                     Alert.alert('Missing Details', 'Enter guest name and total amount.');
                     return;
                   }
-                  await addPosAdvanceBooking({
+                  if (advDate.trim() && !/^\d{4}-\d{2}-\d{2}$/.test(advDate.trim())) {
+                    Alert.alert('Invalid Date', 'Enter the event date as YYYY-MM-DD.');
+                    return;
+                  }
+                  if ((Number(advPaid) || 0) > Number(advTotal)) {
+                    Alert.alert('Invalid Amount', 'Advance cannot be more than the total.');
+                    return;
+                  }
+                  const res = await addPosAdvanceBooking({
                     guestName: advGuest.trim(),
                     phone: advPhone.trim(),
                     eventDate: advDate.trim(),
@@ -977,6 +986,10 @@ export const ServiceStoreModulesScreen: React.FC<Props> = ({ moduleId, initialSu
                     advanceAmount: Number(advPaid) || 0,
                     paymentMethod: 'UPI',
                   });
+                  if (!res.ok) {
+                    Alert.alert('Booking Not Saved', res.error || 'Could not save the booking on the server.');
+                    return;
+                  }
                   setAdvGuest('');
                   setAdvPhone('');
                   setAdvMenu('');
@@ -992,10 +1005,10 @@ export const ServiceStoreModulesScreen: React.FC<Props> = ({ moduleId, initialSu
                 <View key={ab.id} style={styles.rowItem}>
                   <View style={{ flex: 1 }}>
                     <Text style={styles.rowTitle}>
-                      {ab.guestName} ({ab.guestsCount || 1} Pax)
+                      {foodAdvanceView(ab).name} ({foodAdvanceView(ab).pax || 1} Pax)
                     </Text>
                     <Text style={styles.rowSub}>
-                      {ab.eventDate || ab.bookingDate} • {ab.menuSummary || 'Food Booking'}
+                      {ab.eventDate || ab.bookingDate} • {foodAdvanceView(ab).menu || 'Food Booking'}
                     </Text>
                   </View>
                   <Text style={styles.amtText}>₹{ab.totalAmount || 0}</Text>

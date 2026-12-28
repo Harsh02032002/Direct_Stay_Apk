@@ -25,6 +25,7 @@ import { formatMoney, normalizeBillSettings, r2 } from './billCalculator';
 import { buildStayBill } from './stayBilling';
 import { resolveOrderItemName, resolveOrderItemQty } from './posBilling';
 import { withStandaloneCheckins } from './dashboardMetrics';
+import { foodAdvanceView } from './foodAdvance';
 
 export type ReportViewId =
   | 'daily_collection_sheet'
@@ -705,19 +706,20 @@ export function computeReportsBundle(params: {
     if (!adv || adv.status === 'Cancelled' || adv.convertedPosOrderId || String(adv.status || '').toLowerCase() === 'converted') return;
     const advAmt = r2(Number(adv.advanceAmount || 0));
     if (advAmt <= 0) return;
-    if (!matchesSearch(adv.guestName, adv.phone, adv.menuSummary)) return;
+    const v = foodAdvanceView(adv);
+    if (!matchesSearch(v.name, v.phone, v.menu, v.bookingNo)) return;
     const m = adv.paymentMethod || 'UPI';
     allPayments.push({
       id: `fadv-${adv.id}`,
       date: normalizeDateYmd(adv.bookingDate || adv.eventDate),
-      guestName: adv.guestName || 'Banquet Guest',
+      guestName: v.name,
       roomLabel: 'Advance Food',
-      bookingNo: adv.id,
+      bookingNo: v.bookingNo || adv.id,
       method: m,
       bucket: normalizePayBucket(m),
       amount: advAmt,
       source: 'Food Advance',
-      notes: adv.menuSummary || 'Advance Food Deposit',
+      notes: v.menu || 'Advance Food Deposit',
     });
   });
 

@@ -56,6 +56,7 @@ import {
   resolveOrderItemQty,
   resolvePayStatus,
 } from '../utils/posBilling';
+import { foodAdvanceView } from '../utils/foodAdvance';
 import {
   addDaysIst,
   getTodayIst,
@@ -260,6 +261,7 @@ export const PosScreen: React.FC<PosScreenProps> = ({ roomServiceTarget, initial
   const [advGstEnabled, setAdvGstEnabled] = useState(true);
   const [advMenu, setAdvMenu] = useState('');
   const [advPaid, setAdvPaid] = useState('2000');
+  const [advSaving, setAdvSaving] = useState(false);
   const [advPayMethod, setAdvPayMethod] = useState<'UPI' | 'Cash' | 'Card' | 'Bank Transfer'>('UPI');
 
   // QR Standee target
@@ -1146,34 +1148,88 @@ export const PosScreen: React.FC<PosScreenProps> = ({ roomServiceTarget, initial
       Alert.alert('Missing Details', 'Enter guest name and phone number.');
       return;
     }
-    await addPosAdvanceBooking({
+    const evDate = (advDate || todayIst).trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(evDate)) {
+      Alert.alert('Invalid Date', 'Enter the event date as YYYY-MM-DD.');
+      return;
+    }
+    if (evDate < todayIst) {
+      Alert.alert('Invalid Date', `Cannot book a past date (${evDate}). Choose today or a future date.`);
+      return;
+    }
+    if (advCalc.total <= 0) {
+      Alert.alert('Missing Details', 'Enter Total PAX and Rate / PAX.');
+      return;
+    }
+    if ((Number(advPaid) || 0) > advCalc.total) {
+      Alert.alert('Invalid Amount', `Advance cannot be more than the total ${formatMoney(advCalc.total)}.`);
+      return;
+    }
+    if (advSaving) return;
+    setAdvSaving(true);
+    const res = await addPosAdvanceBooking({
       guestName: advGuest.trim(),
       phone: advPhone.trim(),
-      eventDate: advDate || todayIst,
+      eventDate: evDate,
       guestsCount: Math.max(1, Number(advPax) || 1),
+      focPax: Math.max(0, Number(advFocPax) || 0),
+      ratePerPax: Math.max(0, Number(advRatePerPax) || 0),
       menuSummary: advMenu.trim() || `${advPax} PAX @ ₹${advRatePerPax}/PAX`,
+      subtotal: advCalc.subtotal,
+      gstEnabled: advGstEnabled,
+      gstRate: advGstEnabled ? configuredFnbGst : 0,
+      gstAmount: advCalc.gst,
+      cgst: advCalc.cgst,
+      sgst: advCalc.sgst,
       totalAmount: advCalc.total,
       advanceAmount: Math.min(advCalc.total, Math.max(0, Number(advPaid) || 0)),
       paymentMethod: advPayMethod,
     });
+    setAdvSaving(false);
+    if (!res.ok) {
+      Alert.alert('Booking Not Saved', res.error || 'Could not save the booking on the server. Check internet and try again.');
+      return;
+    }
     setAdvGuest('');
     setAdvPhone('');
     setAdvMenu('');
     setAdvFormOpen(false);
-    Alert.alert('Advance Food Booked', `Total ${formatMoney(advCalc.total)} • Advance ${formatMoney(Number(advPaid) || 0)}`);
+    Alert.alert(
+      'Advance Food Booked',
+      `${res.bookingNumber || ''} • Total ${formatMoney(advCalc.total)} • Advance ${formatMoney(Number(advPaid) || 0)}`
+    );
   };
 
   const handleUpdateAdvanceFoodStatus = async (advId: string, nextStatus: string, markPaid = false) => {
-    const next = (state.posAdvanceBookings || []).map((b: any) =>
-      b.id === advId
-        ? {
-            ...b,
-            status: nextStatus,
-            advanceAmount: markPaid ? b.totalAmount : b.advanceAmount,
-            balanceAmount: markPaid ? 0 : b.balanceAmount,
-          }
-        : b
-    );
+    const today = getTodayIst();
+    const next = (state.posAdvanceBookings || []).map((b: any) => {
+      if (b.id !== advId) return b;
+      const total = Number(b.totalAmount || 0);
+      const due = Math.max(0, Math.round((total - Number(b.advanceAmount || 0)) * 100) / 100);
+      const settle = markPaid && due > 0;
+      return {
+        ...b,
+        status: nextStatus,
+        advanceAmount: settle ? total : b.advanceAmount,
+        balanceAmount: settle ? 0 : b.balanceAmount,
+        paymentStatus: settle ? 'Paid' : b.paymentStatus,
+        payments: settle
+          ? [
+              ...(Array.isArray(b.payments) ? b.payments : []),
+              {
+                id: `FAP-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+                method: b.paymentMethod || 'Cash',
+                amount: due,
+                date: today,
+                time: new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true }),
+                recordedBy: 'Mobile App',
+                paymentType: 'Balance',
+              },
+            ]
+          : b.payments,
+        updatedAt: new Date().toISOString(),
+      };
+    });
     await savePosAdvanceBookings(next);
   };
 
@@ -2141,14 +2197,17 @@ export const PosScreen: React.FC<PosScreenProps> = ({ roomServiceTarget, initial
                   <View key={adv.id} style={styles.orderCard}>
                     <View style={styles.rowBetween}>
                       <Text style={styles.orderTitle}>
-                        {adv.guestName} ({adv.guestsCount || 1} PAX)
+                        {foodAdvanceView(adv).name} ({foodAdvanceView(adv).pax || 1} PAX)
                       </Text>
                       <View style={styles.statusChip}>
                         <Text style={styles.statusChipText}>{adv.status || 'Confirmed'}</Text>
                       </View>
                     </View>
                     <Text style={styles.orderSub}>
-                      Event: {adv.eventDate} • Ph: {adv.phone} • {adv.menuSummary}
+                      {foodAdvanceView(adv).bookingNo ? `${foodAdvanceView(adv).bookingNo} • ` : ''}Event: {adv.eventDate}
+                      {foodAdvanceView(adv).eventTime ? ` ${foodAdvanceView(adv).eventTime}` : ''}
+                      {foodAdvanceView(adv).phone ? ` • Ph: ${foodAdvanceView(adv).phone}` : ''}
+                      {foodAdvanceView(adv).menu ? ` • ${foodAdvanceView(adv).menu}` : ''}
                     </Text>
                     <Text style={styles.orderSub}>
                       Total {formatMoney(adv.totalAmount)} • Paid {formatMoney(adv.advanceAmount)} • Balance{' '}
