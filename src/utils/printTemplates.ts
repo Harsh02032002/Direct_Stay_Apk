@@ -14,6 +14,8 @@ export interface PrintHotel {
   gstNumber?: string;
   panNumber?: string;
   logoUrl?: string;
+  /** FSSAI licence (separate food bills only). */
+  fssaiNumber?: string;
 }
 
 export interface InvoicePrintData {
@@ -359,6 +361,7 @@ ${BASE_CSS}
             ${h.phone && h.email ? ` &nbsp;|&nbsp; ` : ''}
             ${h.email ? `Email: ${esc(h.email)}` : ''}
             ${h.gstNumber && isTax ? ` &nbsp;|&nbsp; GSTIN: ${esc(h.gstNumber)}` : ''}
+            ${h.fssaiNumber ? ` &nbsp;|&nbsp; FSSAI Lic. No.: ${esc(h.fssaiNumber)}` : ''}
           </div>
         </td>
         <td style="vertical-align:top; width:42%; text-align:right;">

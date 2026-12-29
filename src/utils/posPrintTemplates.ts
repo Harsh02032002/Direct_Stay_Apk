@@ -69,7 +69,12 @@ export function renderPosFoodInvoiceHtml(
   hotel: HotelProfile | null,
   format: 'thermal' | 'a4' = 'thermal'
 ): string {
-  const outlet = hotel?.posOutletName || hotel?.name || 'DirectStay Restaurant';
+  // Restaurant name, logo and FSSAI number from POS settings (same as /admin food bills).
+  const outlet =
+    String(hotel?.posRestaurantName || '').trim() || hotel?.posOutletName || hotel?.name || 'DirectStay Restaurant';
+  const logo = String(hotel?.posLogoUrl || hotel?.logoUrl || '').trim();
+  const safeLogo = /^(https:\/\/|data:image\/)/i.test(logo) ? logo : '';
+  const fssai = String(hotel?.posFssaiNumber || '').trim();
   const tax = computePosDisplayTaxBreakdown(order, hotel?.foodGstRate ?? 5);
   const targetLabel = order.roomNumber
     ? `Room ${order.roomNumber}`
@@ -98,11 +103,15 @@ export function renderPosFoodInvoiceHtml(
 </style></head>
 <body>
   <div class="head">
-    <div>
+    <div style="display:flex;gap:12px;align-items:flex-start;">
+      ${safeLogo ? `<img src="${esc(safeLogo)}" alt="" style="max-height:64px;max-width:120px;object-fit:contain;" />` : ''}
+      <div>
       <div class="brand">${esc(outlet)}</div>
       ${hotel?.address ? `<div class="meta">${esc(hotel.address)}</div>` : ''}
       ${hotel?.phoneNumber || hotel?.phone ? `<div class="meta">Ph: ${esc(hotel.phoneNumber || hotel.phone)}</div>` : ''}
       ${hotel?.gstNumber ? `<div class="meta"><b>GSTIN:</b> ${esc(hotel.gstNumber)} &bull; SAC ${esc(hotel.fnbSacCode || '996331')}</div>` : ''}
+      ${fssai ? `<div class="meta"><b>FSSAI Lic. No.:</b> ${esc(fssai)}</div>` : ''}
+      </div>
     </div>
     <div style="text-align:right">
       <div class="badge">${tax.isNoGst ? 'FOOD BILL OF SUPPLY' : 'F&amp;B TAX INVOICE'}</div>
@@ -157,9 +166,11 @@ export function renderPosFoodInvoiceHtml(
   td { padding: 2.5px 0; }
 </style></head>
 <body>
+  ${safeLogo ? `<div class="c"><img src="${esc(safeLogo)}" alt="" style="max-height:44px;max-width:60mm;object-fit:contain;" /></div>` : ''}
   <div class="c b" style="font-size:14px;">${esc(outlet)}</div>
   ${hotel?.address ? `<div class="c" style="font-size:10px;">${esc(hotel.address)}</div>` : ''}
   ${hotel?.gstNumber ? `<div class="c" style="font-size:10px;">GSTIN: ${esc(hotel.gstNumber)}</div>` : ''}
+  ${fssai ? `<div class="c" style="font-size:10px;">FSSAI Lic. No.: ${esc(fssai)}</div>` : ''}
   <div class="line"></div>
   <div><b>Bill #:</b> ${esc(order.orderNumber || order.id)}</div>
   <div><b>Date:</b> ${esc(order.dateTime || order.date || '')}</div>
