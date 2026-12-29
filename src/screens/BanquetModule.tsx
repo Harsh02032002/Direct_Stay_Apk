@@ -241,11 +241,15 @@ export const BanquetHallsTab: React.FC = () => {
                     <Text style={st.itemSub}>Rooms booking: {b.linkedRoomBookingIds.join(', ')}</Text>
                   ) : null}
                   <Text style={[st.itemSub, { color: COLORS.textPrimary, fontWeight: '700' }]}>
-                    Total {money(b.totalAmount)} • Paid {money((Number(b.totalAmount) || 0) - bal)} • Balance {money(bal)}
+                    {b.billedOnStay
+                      ? `Hall ${money(b.hallRent)} + Food ${money(b.foodAmount)} on the room bill`
+                      : `Total ${money(b.totalAmount)} • Paid ${money((Number(b.totalAmount) || 0) - bal)} • Balance ${money(bal)}`}
                   </Text>
                   <Text style={[st.badge, cancelled ? st.badgeRed : bal <= 0 ? st.badgeGreen : st.badgeGold]}>{b.status}</Text>
                 </View>
-                {!cancelled && b.status !== 'Completed' ? (
+                {b.billedOnStay ? (
+                  <Text style={[st.itemSub, { maxWidth: 110, textAlign: 'right' }]}>On room bill{b.billedStayId ? ` (${b.billedStayId})` : ''}. Collect at check-out.</Text>
+                ) : !cancelled && b.status !== 'Completed' ? (
                   <View style={{ gap: 6 }}>
                     <TouchableOpacity style={st.smallBtn} onPress={() => setSettleTarget(b)}>
                       <Text style={st.smallBtnText}>Settle</Text>

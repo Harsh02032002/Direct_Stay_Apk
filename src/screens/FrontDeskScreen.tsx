@@ -89,7 +89,17 @@ import { excludeSettledFoodOrders, pendingSeparateFoodBills } from '../utils/set
 import { PaymentModeDetailsCard, getPaymentChoices } from '../components/PaymentModeDetailsCard';
 
 import { addDaysIst, getTodayIst, getTomorrowIst } from '../utils/reportingDates';
-import { BanquetBookingWizard } from './BanquetModule';
+import {
+  BanquetSlot,
+  SLOT_LABEL,
+  banquetBill,
+  buildHallBookingRecord,
+  findHallClash,
+  hallRentFor,
+  hotelHalls,
+  slotHours,
+  timeToMin,
+} from '../utils/banquet';
 
 export type FrontSubMode =
   | 'board'
@@ -150,6 +160,7 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
     transferGuestRoom,
     extendGuestStay,
     recordStayPayment,
+    savePosAdvanceBookings,
   } = usePms();
   const [settleTarget, setSettleTarget] = useState<{
     bookingId: string;
@@ -244,7 +255,20 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
   const [bookingCategory, setBookingCategory] = useState<'individual' | 'group' | 'corporate' | 'event'>('individual');
   const [groupName, setGroupName] = useState('');
   const [eventVenueName, setEventVenueName] = useState('');
-  const [banquetWizardOpen, setBanquetWizardOpen] = useState(false);
+  // Banquet hall booked inside this check-in / reservation form (Event / Banquet type).
+  // Hall rent and food go on the stay as service lines, so they print on the same room invoice.
+  const [hallOn, setHallOn] = useState(false);
+  const [hallId, setHallId] = useState('');
+  const [hallEventType, setHallEventType] = useState('Wedding');
+  const [hallSlot, setHallSlot] = useState<BanquetSlot>('full');
+  const [hallStart, setHallStart] = useState('10:00');
+  const [hallEnd, setHallEnd] = useState('16:00');
+  const [hallGuests, setHallGuests] = useState('');
+  const [hallFoc, setHallFoc] = useState('');
+  const [hallPlate, setHallPlate] = useState('');
+  const [hallMenu, setHallMenu] = useState('');
+  // Banquet lines already saved on a reservation that is being edited or checked in.
+  const [keptBanquetServices, setKeptBanquetServices] = useState<BookedServiceSelection[]>([]);
   const [stayHours, setStayHours] = useState('3');
   const [selectedAgentId, setSelectedAgentId] = useState('');
   const [manualAgentName, setManualAgentName] = useState('');
@@ -463,6 +487,122 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
   const customAddonVal =
     customAddonLabel.trim() && Number(customAddonAmt) > 0 ? Math.max(0, Number(customAddonAmt) || 0) : 0;
 
+  const eventHalls = hotelHalls(hotelProfile).filter((h) => h.active);
+  const hallActive = bookingCategory === 'event' && hallOn && !editingReservationId;
+  const hallObj = eventHalls.find((h) => h.id === hallId);
+  const hallHours = hallSlot === 'hourly' ? slotHours(hallStart, hallEnd) : 0;
+  const hallGuestCount = Math.max(0, Math.round(Number(hallGuests) || 0));
+  const hallFocCount = Math.max(0, Math.round(Number(hallFoc) || 0));
+  const hallFoodPax = Math.max(0, hallGuestCount - hallFocCount);
+  const hallPlateRate = Math.max(0, Number(hallPlate) || 0);
+  const hallRentVal = hallActive && hallObj ? hallRentFor(hallObj, hallSlot, hallHours) : 0;
+  const hallFoodVal = hallActive && hallObj ? r2(hallFoodPax * hallPlateRate) : 0;
+  const hallStatusOf = (h: (typeof eventHalls)[number]) => {
+    const price = hallRentFor(h, hallSlot, hallHours);
+    if (price <= 0 && !(h.perPlateRate > 0)) return { ok: false, why: `No ${SLOT_LABEL[hallSlot].toLowerCase()} rent set`, price };
+    if (hallGuestCount > h.capacity) return { ok: false, why: `Holds only ${h.capacity} guests`, price };
+    const clash = findHallClash((state.posAdvanceBookings || []) as any[], {
+      hallId: h.id,
+      date: checkInDate,
+      slot: hallSlot,
+      start: hallStart,
+      end: hallEnd,
+    });
+    if (clash) return { ok: false, why: `Booked: ${clash.bookingNumber} (${clash.eventTime})`, price };
+    return { ok: true, why: '', price };
+  };
+  const banquetServiceLines: BookedServiceSelection[] = hallActive
+    ? hallObj
+      ? [
+          ...(hallRentVal > 0
+            ? [
+                {
+                  serviceId: 'banquet-hall-rent',
+                  serviceName: `Banquet Hall: ${hallObj.name} (${SLOT_LABEL[hallSlot]}${hallSlot === 'hourly' ? `, ${hallHours} hr` : ''})`,
+                  amount: hallRentVal,
+                },
+              ]
+            : []),
+          ...(hallFoodVal > 0
+            ? [{ serviceId: 'banquet-food', serviceName: `Banquet Food: ${hallFoodPax} × ₹${formatMoney(hallPlateRate)}`, amount: hallFoodVal }]
+            : []),
+        ]
+      : []
+    : keptBanquetServices;
+  const validateHall = (): string => {
+    if (!hallActive) return '';
+    if (!hallObj) return 'Choose a banquet hall, or switch off "Book banquet hall".';
+    if (checkInDate < todayStr) return 'The event date (check-in date) cannot be in the past.';
+    if (hallSlot !== 'full') {
+      const a = timeToMin(hallStart);
+      const b = timeToMin(hallEnd);
+      if (a === null || b === null) return 'Enter the hall time as HH:MM (24 hour), e.g. 18:30.';
+      if (b <= a) return 'Hall end time must be after the start time.';
+    }
+    if (hallGuestCount <= 0) return 'Enter how many guests will come to the event.';
+    if (hallFocCount > hallGuestCount) return 'FOC guests cannot be more than total guests.';
+    const hs = hallStatusOf(hallObj);
+    if (!hs.ok) return `${hallObj.name}: ${hs.why}.`;
+    if (hallRentVal + hallFoodVal <= 0) return 'Hall rent and food are both ₹0. Enter a plate rate or set the hall rent.';
+    return '';
+  };
+  /** Saves the hall on the Banquet list (for the clash check), linked to this stay; money is on the room bill. */
+  const saveHallForStay = async (stayId: string, hostName: string, hostMobile: string): Promise<string> => {
+    if (!hallActive || !hallObj || !session) return '';
+    const existing = (state.posAdvanceBookings || []) as any[];
+    const bill = banquetBill({
+      hallRent: hallRentVal,
+      guests: hallGuestCount,
+      focPax: hallFocCount,
+      plateRate: hallPlateRate,
+      discount: 0,
+      gstRate: hallObj.gstRate,
+    });
+    const record: any = buildHallBookingRecord({
+      hotelId: session.hotelId,
+      existing,
+      todayStr,
+      nowIso: new Date().toISOString(),
+      timeLabel: new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }),
+      recordedBy: session.username || 'Mobile App',
+      hall: hallObj,
+      eventName: groupName.trim(),
+      eventType: hallEventType,
+      eventDate: checkInDate,
+      slot: hallSlot,
+      startTime: hallStart,
+      endTime: hallEnd,
+      guests: hallGuestCount,
+      focPax: hallFocCount,
+      plateRate: hallPlateRate,
+      menu: hallMenu.trim(),
+      bill,
+      hostName,
+      mobile: hostMobile,
+      companyName: companyName.trim(),
+      gstNumber: gstNumber.trim().toUpperCase(),
+      notes: 'Billed on the room bill (Front Desk)',
+      advanceAmount: 0,
+      paymentMethod: paymentMethod,
+    });
+    const linked = {
+      ...record,
+      advanceAmount: 0,
+      balanceAmount: 0,
+      payments: [],
+      paymentStatus: 'On Room Bill',
+      billedOnStay: true,
+      billedStayId: stayId,
+      linkedRoomBookingIds: stayId ? [stayId] : [],
+    };
+    const res = await savePosAdvanceBookings([linked, ...existing]);
+    if (!res.ok) {
+      toast.error(res.error || 'The hall was not saved on the Banquet list. Book it from More → Banquet.', 'Banquet Hall');
+      return '';
+    }
+    return record.bookingNumber as string;
+  };
+
   const formPreviewCharges: BillCharge[] = [
     ...activeRoomsForCalc.map((rmNo, i) => {
       const rm = state.rooms.find((r) => r.number === rmNo);
@@ -502,6 +642,13 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
     ...(customAddonVal > 0
       ? [{ id: 'custom-addon', kind: 'service' as const, description: customAddonLabel.trim(), amount: customAddonVal, roomNumber: activeRoomsForCalc[0] || roomNumber }]
       : []),
+    ...banquetServiceLines.map((sv, i) => ({
+      id: `banquet-${i}`,
+      kind: 'service' as const,
+      description: sv.serviceName,
+      amount: sv.amount,
+      roomNumber: activeRoomsForCalc[0] || roomNumber,
+    })),
   ];
 
   const grossBeforeDiscount = formPreviewCharges.reduce((s, c) => s + Number(c.amount || 0), 0);
@@ -763,6 +910,10 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
     setBookingCategory(loadedCat);
     setGroupName(b.groupName || '');
     setEventVenueName(b.eventVenueName || '');
+    setHallOn(false);
+    setKeptBanquetServices(
+      (Array.isArray(b.bookedServices) ? b.bookedServices : []).filter((sv) => String(sv?.serviceId || '').startsWith('banquet-'))
+    );
     if (b.stayHours) setStayHours(String(b.stayHours));
     if (b.travelAgentId) setSelectedAgentId(b.travelAgentId);
     const perNight =
@@ -838,6 +989,14 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
     setBookingCategory('individual');
     setGroupName('');
     setEventVenueName('');
+    setHallOn(false);
+    setHallId('');
+    setHallSlot('full');
+    setHallGuests('');
+    setHallFoc('');
+    setHallPlate('');
+    setHallMenu('');
+    setKeptBanquetServices([]);
     setStayHours('3');
     setSelectedAgentId('');
     setManualAgentName('');
@@ -879,11 +1038,17 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
       return;
     }
     const targetRooms = bulkMode && selectedBulkRooms.length > 0 ? selectedBulkRooms : [roomNumber];
+    const hallErr = validateHall();
+    if (hallErr) {
+      toast.error(hallErr, 'Banquet Hall');
+      return;
+    }
     const allServices: BookedServiceSelection[] = [
       ...bookedServicesPayload,
       ...(customAddonVal > 0
         ? [{ serviceId: `custom-${Date.now()}`, serviceName: customAddonLabel.trim(), amount: customAddonVal }]
         : []),
+      ...banquetServiceLines,
     ];
     const bookingTypeLabel =
       bookingCategory === 'group'
@@ -951,6 +1116,8 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
     }
     saveIdToGuestProfile();
     const createdId = res.bookingId || 'Confirmed';
+    const hallNo = await saveHallForStay(res.bookingId || '', savedGuest, mobile.trim());
+    if (hallNo) toast.success(`Hall ${hallObj?.name} booked (${hallNo}). Hall rent and food are on this guest's room bill.`, 'Banquet Hall');
     if (editingReservationId) {
       toast.success(`Reservation #${createdId} updated for ${savedGuest}.`, 'Reservation Updated');
       resetForm();
@@ -994,11 +1161,17 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
       hour: '2-digit',
       minute: '2-digit',
     });
+    const hallErr = validateHall();
+    if (hallErr) {
+      toast.error(hallErr, 'Banquet Hall');
+      return;
+    }
     const allServices: BookedServiceSelection[] = [
       ...bookedServicesPayload,
       ...(customAddonVal > 0
         ? [{ serviceId: `custom-${Date.now()}`, serviceName: customAddonLabel.trim(), amount: customAddonVal }]
         : []),
+      ...banquetServiceLines,
     ];
     const bookingTypeLabel =
       bookingCategory === 'group'
@@ -1101,6 +1274,8 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
       toast.error(res.error || 'Failed to check in guest on server.', 'Check-In Failed');
       return;
     }
+    const hallNo = await saveHallForStay(linkedBookingId || res.checkInId || '', savedGuest, mobile.trim());
+    if (hallNo) toast.success(`Hall ${hallObj?.name} booked (${hallNo}). Hall rent and food are on this guest's room bill.`, 'Banquet Hall');
     toast.success(
       `${savedGuest} checked into Room ${targetRooms.join(', ')} (${res.grcNumber || 'GRC Issued'}) · Total ₹${formatMoney(savedTotal)}`,
       'Guest Checked In'
@@ -1925,18 +2100,6 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
 
               {bookingCategory === 'event' && (
                 <View style={{ marginTop: 8, padding: 10, borderRadius: 12, backgroundColor: '#FDF8ED', borderWidth: 1, borderColor: COLORS.goldBorder, gap: 6 }}>
-                  <TouchableOpacity
-                    activeOpacity={0.85}
-                    onPress={() => setBanquetWizardOpen(true)}
-                    style={{ padding: 12, borderRadius: 12, backgroundColor: COLORS.goldDark, marginBottom: 4 }}
-                  >
-                    <Text style={{ color: '#FFFFFF', fontWeight: '900', fontSize: 14 }}>Book Banquet Hall ›</Text>
-                    <Text style={{ color: '#FFFFFF', fontSize: 11.5, marginTop: 2 }}>
-                      Choose hall, guests, food and rooms (optional), then guest details and advance.
-                    </Text>
-                  </TouchableOpacity>
-                  <BanquetBookingWizard visible={banquetWizardOpen} onClose={() => setBanquetWizardOpen(false)} />
-                  <Text style={{ fontSize: 11, color: COLORS.textSecondary }}>Only rooms for an event? Continue with the form below.</Text>
                   <Text style={styles.inputLabel}>Event / Function Name</Text>
                   <TextInput
                     value={groupName}
@@ -1953,6 +2116,172 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
                     placeholderTextColor={COLORS.textMuted}
                     style={[styles.input, { marginBottom: 0, backgroundColor: '#FFFFFF' }]}
                   />
+
+                  {/* Banquet hall, booked with this same form and billed on the same room bill */}
+                  {editingReservationId ? (
+                    keptBanquetServices.length > 0 ? (
+                      <Text style={{ fontSize: 11.5, color: COLORS.textSecondary }}>
+                        Hall on this booking: {keptBanquetServices.map((sv) => `${sv.serviceName} ₹${formatMoney(sv.amount)}`).join(' • ')}
+                      </Text>
+                    ) : null
+                  ) : keptBanquetServices.length > 0 ? (
+                    <Text style={{ fontSize: 11.5, color: COLORS.textSecondary }}>
+                      Hall already booked with this reservation: {keptBanquetServices.map((sv) => `${sv.serviceName} ₹${formatMoney(sv.amount)}`).join(' • ')}
+                    </Text>
+                  ) : (
+                    <>
+                      <TouchableOpacity
+                        activeOpacity={0.85}
+                        onPress={() => setHallOn((v) => !v)}
+                        style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 8 }}
+                        testID="banquet-hall-toggle"
+                      >
+                        <View
+                          style={{
+                            width: 22,
+                            height: 22,
+                            borderRadius: 6,
+                            borderWidth: 2,
+                            borderColor: COLORS.goldDark,
+                            backgroundColor: hallOn ? COLORS.goldDark : '#FFFFFF',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                          }}
+                        >
+                          {hallOn ? <Text style={{ color: '#FFFFFF', fontWeight: '900', fontSize: 13 }}>✓</Text> : null}
+                        </View>
+                        <Text style={{ fontWeight: '800', color: COLORS.textPrimary, fontSize: 13.5 }}>Book banquet hall for this event</Text>
+                      </TouchableOpacity>
+                      {hallOn ? (
+                        eventHalls.length === 0 ? (
+                          <Text style={{ fontSize: 12, color: '#B42318' }}>
+                            No banquet halls added yet. Add them in More → Banquet → Halls.
+                          </Text>
+                        ) : (
+                          <View style={{ gap: 6 }}>
+                            <Text style={{ fontSize: 11, color: COLORS.textSecondary }}>
+                              Event date = check-in date ({formatDdmmyyyy(checkInDate)}). Hall rent and food are added to this guest's room bill.
+                            </Text>
+                            <Text style={styles.inputLabel}>Event Type</Text>
+                            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                              {['Wedding', 'Reception', 'Birthday', 'Engagement', 'Meeting / Conference', 'Party', 'Other'].map((t) => (
+                                <TouchableOpacity
+                                  key={t}
+                                  onPress={() => setHallEventType(t)}
+                                  style={{
+                                    paddingHorizontal: 10,
+                                    paddingVertical: 6,
+                                    borderRadius: 16,
+                                    borderWidth: 1,
+                                    borderColor: hallEventType === t ? COLORS.goldDark : COLORS.border,
+                                    backgroundColor: hallEventType === t ? COLORS.goldDark : '#FFFFFF',
+                                  }}
+                                >
+                                  <Text style={{ fontSize: 12, fontWeight: '700', color: hallEventType === t ? '#FFFFFF' : COLORS.textPrimary }}>{t}</Text>
+                                </TouchableOpacity>
+                              ))}
+                            </View>
+                            <Text style={styles.inputLabel}>Booking For</Text>
+                            <View style={{ flexDirection: 'row', gap: 6 }}>
+                              {(['full', 'half', 'hourly'] as BanquetSlot[]).map((sl) => (
+                                <TouchableOpacity
+                                  key={sl}
+                                  onPress={() => setHallSlot(sl)}
+                                  style={{
+                                    flex: 1,
+                                    paddingVertical: 8,
+                                    borderRadius: 10,
+                                    borderWidth: 1,
+                                    alignItems: 'center',
+                                    borderColor: hallSlot === sl ? COLORS.goldDark : COLORS.border,
+                                    backgroundColor: hallSlot === sl ? COLORS.goldDark : '#FFFFFF',
+                                  }}
+                                >
+                                  <Text style={{ fontSize: 12, fontWeight: '800', color: hallSlot === sl ? '#FFFFFF' : COLORS.textPrimary }}>{SLOT_LABEL[sl]}</Text>
+                                </TouchableOpacity>
+                              ))}
+                            </View>
+                            {hallSlot !== 'full' ? (
+                              <View style={{ flexDirection: 'row', gap: 8 }}>
+                                <View style={{ flex: 1 }}>
+                                  <Text style={styles.inputLabel}>From (HH:MM)</Text>
+                                  <TextInput value={hallStart} onChangeText={setHallStart} placeholder="10:00" placeholderTextColor={COLORS.textMuted} style={[styles.input, { backgroundColor: '#FFFFFF' }]} />
+                                </View>
+                                <View style={{ flex: 1 }}>
+                                  <Text style={styles.inputLabel}>To (HH:MM)</Text>
+                                  <TextInput value={hallEnd} onChangeText={setHallEnd} placeholder="16:00" placeholderTextColor={COLORS.textMuted} style={[styles.input, { backgroundColor: '#FFFFFF' }]} />
+                                </View>
+                              </View>
+                            ) : null}
+                            <View style={{ flexDirection: 'row', gap: 8 }}>
+                              <View style={{ flex: 1 }}>
+                                <Text style={styles.inputLabel}>Guests (persons) *</Text>
+                                <TextInput value={hallGuests} onChangeText={setHallGuests} keyboardType="numeric" placeholder="150" placeholderTextColor={COLORS.textMuted} style={[styles.input, { backgroundColor: '#FFFFFF' }]} testID="banquet-guests" />
+                              </View>
+                              <View style={{ flex: 1 }}>
+                                <Text style={styles.inputLabel}>FOC (free) guests</Text>
+                                <TextInput value={hallFoc} onChangeText={setHallFoc} keyboardType="numeric" placeholder="0" placeholderTextColor={COLORS.textMuted} style={[styles.input, { backgroundColor: '#FFFFFF' }]} />
+                              </View>
+                            </View>
+                            <Text style={styles.inputLabel}>Choose Hall *</Text>
+                            {eventHalls.map((h) => {
+                              const hs = hallStatusOf(h);
+                              const on = hallId === h.id;
+                              return (
+                                <TouchableOpacity
+                                  key={h.id}
+                                  disabled={!hs.ok}
+                                  onPress={() => {
+                                    setHallId(h.id);
+                                    if (!hallPlate && h.perPlateRate > 0) setHallPlate(String(h.perPlateRate));
+                                  }}
+                                  style={{
+                                    padding: 10,
+                                    borderRadius: 10,
+                                    borderWidth: on ? 2 : 1,
+                                    borderColor: on ? COLORS.goldDark : COLORS.border,
+                                    backgroundColor: '#FFFFFF',
+                                    opacity: hs.ok ? 1 : 0.5,
+                                  }}
+                                  testID={`banquet-hall-${h.id}`}
+                                >
+                                  <Text style={{ fontWeight: '800', color: COLORS.textPrimary }}>
+                                    {h.name} • up to {h.capacity} guests
+                                  </Text>
+                                  <Text style={{ fontSize: 12, color: hs.ok ? COLORS.textSecondary : '#B42318' }}>
+                                    {hs.ok ? `${SLOT_LABEL[hallSlot]} rent ₹${formatMoney(hs.price)} • Plate ₹${formatMoney(h.perPlateRate)}` : hs.why}
+                                  </Text>
+                                </TouchableOpacity>
+                              );
+                            })}
+                            <View style={{ flexDirection: 'row', gap: 8 }}>
+                              <View style={{ flex: 1 }}>
+                                <Text style={styles.inputLabel}>Plate rate (₹)</Text>
+                                <TextInput value={hallPlate} onChangeText={setHallPlate} keyboardType="numeric" placeholder="0" placeholderTextColor={COLORS.textMuted} style={[styles.input, { backgroundColor: '#FFFFFF' }]} />
+                              </View>
+                              <View style={{ flex: 1.4 }}>
+                                <Text style={styles.inputLabel}>Menu (optional)</Text>
+                                <TextInput value={hallMenu} onChangeText={setHallMenu} placeholder="Veg buffet, 2 sweets" placeholderTextColor={COLORS.textMuted} style={[styles.input, { backgroundColor: '#FFFFFF' }]} />
+                              </View>
+                            </View>
+                            {hallObj ? (
+                              <View style={{ padding: 10, borderRadius: 10, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: COLORS.goldBorder, gap: 2 }}>
+                                <Text style={{ fontSize: 12.5, color: COLORS.textPrimary }}>
+                                  Hall rent ({SLOT_LABEL[hallSlot]}{hallSlot === 'hourly' ? `, ${hallHours} hr` : ''}): ₹{formatMoney(hallRentVal)}
+                                </Text>
+                                <Text style={{ fontSize: 12.5, color: COLORS.textPrimary }}>
+                                  Food: {hallFoodPax} × ₹{formatMoney(hallPlateRate)} = ₹{formatMoney(hallFoodVal)}
+                                </Text>
+                                <Text style={{ fontSize: 11, color: COLORS.textSecondary }}>
+                                  Added to the room bill below; GST and advance are taken there.
+                                </Text>
+                              </View>
+                            ) : null}
+                          </View>
+                        )
+                      ) : null}
+                    </>
+                  )}
                 </View>
               )}
             </View>
