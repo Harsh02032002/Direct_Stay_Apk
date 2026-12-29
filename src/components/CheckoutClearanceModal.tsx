@@ -34,6 +34,7 @@ import {
 import { buildStayBill } from '../utils/stayBilling';
 import { toast } from '../utils/toast';
 import { PaymentModeDetailsCard, getPaymentChoices } from './PaymentModeDetailsCard';
+import { StayTariffSheet, StayTariffTarget } from './StayTariffSheet';
 
 export interface SplitPayRow {
   id: string;
@@ -69,6 +70,37 @@ export interface CheckoutSubmitPayload {
   splitFoodPayments?: Array<{ amount: number; method: string; reference?: string; note?: string }>;
   foodGstEnabled?: boolean;
   allowCreditCheckout?: boolean;
+  /** Same as /admin: Non-GST, GST Extra (added on top) or Including GST (inside the rate). */
+  gstMode?: GstMode;
+  /** Nights to bill when staff change them on this screen (undefined = automatic). */
+  billableNightsOverride?: number;
+  /** Guest details changed on this screen (only the fields that changed). */
+  guestEdits?: CheckoutGuestEdits;
+}
+
+export type GstMode = 'non_gst' | 'gst_extra' | 'including_gst';
+export interface CheckoutGuestEdits {
+  guestName?: string;
+  companyName?: string;
+  gstNumber?: string;
+  address?: string;
+  checkInTime?: string;
+  checkOutTime?: string;
+}
+
+const GSTIN_RE = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
+const HHMM_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+/** Reads a saved clock text ("10:30", "2:15 PM") as HH:MM, or ''. */
+function toHHMM(v: unknown): string {
+  const t = String(v || '').trim();
+  const m = t.match(/^(\d{1,2}):(\d{2})\s*([AaPp][Mm])?/);
+  if (!m) return '';
+  let h = Number(m[1]);
+  const ap = (m[3] || '').toUpperCase();
+  if (ap === 'PM' && h < 12) h += 12;
+  if (ap === 'AM' && h === 12) h = 0;
+  if (h > 23) return '';
+  return `${String(h).padStart(2, '0')}:${m[2]}`;
 }
 
 interface CheckoutClearanceModalProps {
@@ -108,7 +140,19 @@ export const CheckoutClearanceModal: React.FC<CheckoutClearanceModalProps> = ({
   const [damageAmt, setDamageAmt] = useState('0');
   const [lateCoAmt, setLateCoAmt] = useState('0');
   const [discount, setDiscount] = useState('0');
-  const [withGst, setWithGst] = useState(true);
+  const [gstMode, setGstMode] = useState<GstMode>('gst_extra');
+  const withGst = gstMode !== 'non_gst';
+  const [nightsText, setNightsText] = useState('');
+  const [guestPaysText, setGuestPaysText] = useState('');
+  const [showGuestEdit, setShowGuestEdit] = useState(false);
+  // Night-wise tariff editor (same server action as Extend Stay), opened on top of this screen.
+  const [tariffTarget, setTariffTarget] = useState<StayTariffTarget | null>(null);
+  const [gName, setGName] = useState('');
+  const [gCompany, setGCompany] = useState('');
+  const [gGstin, setGGstin] = useState('');
+  const [gAddress, setGAddress] = useState('');
+  const [gInTime, setGInTime] = useState('');
+  const [gOutTime, setGOutTime] = useState('');
 
   // Combined payment mode / Hybrid split state
   const [isHybrid, setIsHybrid] = useState(false);
@@ -159,7 +203,19 @@ export const CheckoutClearanceModal: React.FC<CheckoutClearanceModalProps> = ({
     setDamageAmt('0');
     setLateCoAmt('0');
     setDiscount(String(preview.folio.discount || 0));
-    setWithGst(!savedNoGst);
+    const rec: any = checkin || booking;
+    const savedInclusive =
+      rec?.roomRateIncludesGst !== undefined ? Boolean(rec.roomRateIncludesGst) : Boolean(billSettings.roomRateIncludesGst);
+    setGstMode(savedNoGst ? 'non_gst' : savedInclusive ? 'including_gst' : 'gst_extra');
+    setNightsText('');
+    setGuestPaysText('');
+    setShowGuestEdit(false);
+    setGName(String(rec?.guestName || booking.guestName || ''));
+    setGCompany(String(rec?.companyName || (booking as any).companyName || ''));
+    setGGstin(String(rec?.gstNumber || rec?.companyGst || (booking as any).gstNumber || (booking as any).companyGst || ''));
+    setGAddress(String(rec?.address || (booking as any).address || ''));
+    setGInTime(toHHMM(rec?.arrivalTime || rec?.checkInTime || (booking as any).checkInTime));
+    setGOutTime(toHHMM(rec?.departureTime || rec?.checkOutTime || (booking as any).checkOutTime));
     setIsHybrid(false);
     setSingleMethod(booking.paymentMethod || 'UPI');
     setSingleAmount(String(Math.max(0, r2(preview.bill.balance))));
@@ -172,12 +228,35 @@ export const CheckoutClearanceModal: React.FC<CheckoutClearanceModalProps> = ({
     setFoodIsHybrid(false);
   }, [visible, booking?.id]);
 
-  const stayCalc = useMemo(() => {
-    if (!booking) return null;
+  const nightsOverride = (() => {
+    const n = Math.floor(Number(nightsText));
+    return nightsText.trim() !== '' && Number.isFinite(n) && n >= 1 && n <= 366 ? n : undefined;
+  })();
+  // The bill on this screen with the GST mode and billable nights picked here.
+  const billWithDiscount = (additionalCharges: BillCharge[], discN: number) => {
+    const inclusive = gstMode === 'including_gst';
+    const patch = (r: any) =>
+      r ? { ...r, roomRateIncludesGst: inclusive, ...(nightsOverride ? { billableNightsOverride: nightsOverride } : {}) } : r;
+    return buildStayBill({
+      booking: patch(booking),
+      checkin: patch(checkin),
+      posOrders,
+      laundryOrders,
+      waterBottles,
+      rooms,
+      settings: { ...billSettings, roomRateIncludesGst: inclusive },
+      additionalCharges,
+      gstEnabledOverride: gstMode !== 'non_gst',
+      discountOverride: discN,
+    });
+  };
+
+  // Charges added on this screen (extra, damage, late check-out).
+  const buildCoCharges = (): BillCharge[] => {
+    if (!booking) return [];
     const extraN = Math.max(0, Number(extraAmt) || 0);
     const dmgN = Math.max(0, Number(damageAmt) || 0);
     const lateN = Math.max(0, Number(lateCoAmt) || 0);
-    const discN = Math.max(0, Number(discount) || 0);
 
     const additionalCharges: BillCharge[] = [];
     if (extraN > 0) {
@@ -208,19 +287,15 @@ export const CheckoutClearanceModal: React.FC<CheckoutClearanceModalProps> = ({
       });
     }
 
-    return buildStayBill({
-      booking,
-      checkin,
-      posOrders,
-      laundryOrders,
-      waterBottles,
-      rooms,
-      settings: billSettings,
-      additionalCharges,
-      gstEnabledOverride: withGst,
-      discountOverride: discN,
-    });
-  }, [booking, checkin, posOrders, laundryOrders, waterBottles, rooms, billSettings, extraAmt, extraDesc, damageAmt, damageDesc, lateCoAmt, discount, withGst]);
+    return additionalCharges;
+  };
+
+  const stayCalc = useMemo(() => {
+    if (!booking) return null;
+    const discN = Math.max(0, Number(discount) || 0);
+    const additionalCharges = buildCoCharges();
+    return billWithDiscount(additionalCharges, discN);
+  }, [booking, checkin, posOrders, laundryOrders, waterBottles, rooms, billSettings, extraAmt, extraDesc, damageAmt, damageDesc, lateCoAmt, discount, gstMode, nightsText]);
 
   // Split Room-only & Food-only calculations (matches stays.checkoutFinalize.service.ts 1:1!)
   const splitCalc = useMemo(() => {
@@ -235,7 +310,7 @@ export const CheckoutClearanceModal: React.FC<CheckoutClearanceModalProps> = ({
       payments: [],
       discount: stayCalc.bill.discount,
       gstEnabled: stayCalc.bill.isGstInvoice,
-      settings: billSettings,
+      settings: stayCalc.settings,
     });
 
     const foodGstRate = foodGstEnabled ? (billSettings.foodGstRate > 0 ? billSettings.foodGstRate : 5) : 0;
@@ -274,6 +349,62 @@ export const CheckoutClearanceModal: React.FC<CheckoutClearanceModalProps> = ({
 
   const b = stayCalc.bill;
   const hasFood = splitCalc.foodPreTax > 0;
+  const billedNights = Number((stayCalc.folio as any).nights) || 0;
+
+  // "Guest pays" (same as /admin): find the discount that makes the grand total equal the agreed amount.
+  const applyGuestPays = () => {
+    const target = Number(guestPaysText);
+    if (!Number.isFinite(target) || target < 0) {
+      toast.warning('Enter the final amount the guest will pay.', 'Guest pays');
+      return;
+    }
+    const charges = buildCoCharges();
+    const totalAt = (d: number) => billWithDiscount(charges, d).bill.grandTotal;
+    const full = totalAt(0);
+    if (target > full + 0.009) {
+      toast.warning(`The bill is ₹${formatMoney(full)}. The guest can't pay more than that here; add a charge instead.`, 'Guest pays');
+      return;
+    }
+    let lo = 0;
+    let hi = Math.max(0, b.subtotal);
+    for (let i = 0; i < 60; i++) {
+      const mid = (lo + hi) / 2;
+      if (totalAt(mid) > target) lo = mid;
+      else hi = mid;
+    }
+    let d = r2(hi);
+    // Rounding: step by paise until the total is not above the agreed amount.
+    for (let i = 0; i < 5 && totalAt(d) > target + 0.004; i++) d = r2(d + 0.01);
+    setDiscount(String(d));
+    toast.success(`Discount ₹${formatMoney(d)} applied. Bill total ₹${formatMoney(totalAt(d))}.`, 'Guest pays');
+  };
+
+  const buildGuestEdits = (): { edits?: CheckoutGuestEdits; error?: string } => {
+    if (!showGuestEdit) return {};
+    const rec: any = checkin || booking;
+    const edits: CheckoutGuestEdits = {};
+    const name = gName.trim().replace(/\s+/g, ' ');
+    if (!name) return { error: 'Guest name cannot be empty.' };
+    if (name !== String(rec?.guestName || booking.guestName || '').trim()) edits.guestName = name;
+    const company = gCompany.trim();
+    if (company !== String(rec?.companyName || (booking as any).companyName || '').trim()) edits.companyName = company;
+    const gstin = gGstin.trim().toUpperCase().replace(/\s+/g, '');
+    if (gstin && !GSTIN_RE.test(gstin)) return { error: 'GST number must be 15 characters, for example 10AAACB1111C1Z2.' };
+    if (gstin !== String(rec?.gstNumber || rec?.companyGst || (booking as any).gstNumber || (booking as any).companyGst || '').trim().toUpperCase())
+      edits.gstNumber = gstin;
+    const addr = gAddress.trim();
+    if (addr !== String(rec?.address || (booking as any).address || '').trim()) edits.address = addr;
+    for (const [key, val, saved] of [
+      ['checkInTime', gInTime, rec?.arrivalTime || rec?.checkInTime || (booking as any).checkInTime],
+      ['checkOutTime', gOutTime, rec?.departureTime || rec?.checkOutTime || (booking as any).checkOutTime],
+    ] as const) {
+      const t = val.trim();
+      if (!t) continue;
+      if (!HHMM_RE.test(t)) return { error: `${key === 'checkInTime' ? 'Check-in' : 'Check-out'} time must be like 11:30 (24-hour).` };
+      if (t !== toHHMM(saved)) (edits as any)[key] = t;
+    }
+    return Object.keys(edits).length ? { edits } : {};
+  };
 
   const combinedCollected = isHybrid
     ? r2(hybridRows.reduce((s, r) => s + Math.max(0, Number(r.amount) || 0), 0))
@@ -387,6 +518,15 @@ export const CheckoutClearanceModal: React.FC<CheckoutClearanceModalProps> = ({
   );
 
   const handleSubmit = async () => {
+    const ge = buildGuestEdits();
+    if (ge.error) {
+      toast.warning(ge.error, 'Guest details');
+      return;
+    }
+    if (nightsText.trim() !== '' && !nightsOverride) {
+      toast.warning('Billable nights must be a number from 1 to 366, or leave it empty.', 'Billable nights');
+      return;
+    }
     if (remainingAfter > 0.5 && !allowCredit) {
       toast.warning(
         `Balance ₹${formatMoney(remainingAfter)} still due. Collect full amount OR tick "Allow Credit / Pending Checkout".`,
@@ -474,6 +614,9 @@ export const CheckoutClearanceModal: React.FC<CheckoutClearanceModalProps> = ({
         splitFoodPayments,
         foodGstEnabled,
         allowCreditCheckout: allowCredit,
+        gstMode,
+        ...(nightsOverride ? { billableNightsOverride: nightsOverride } : {}),
+        ...(ge.edits ? { guestEdits: ge.edits } : {}),
       });
     } finally {
       setSubmitting(false);
@@ -510,16 +653,82 @@ export const CheckoutClearanceModal: React.FC<CheckoutClearanceModalProps> = ({
                 </Text>
               </View>
             ) : (
-              <TouchableOpacity
-                onPress={() => setWithGst((p) => !p)}
-                style={[styles.checkRow, withGst && { borderColor: COLORS.emerald, backgroundColor: COLORS.emeraldSoft }]}
-              >
-                {withGst ? <CheckSquare size={18} color={COLORS.emerald} /> : <Square size={18} color={COLORS.textSecondary} />}
-                <Text style={styles.checkRowTxt}>
-                  GST Tax Invoice ({withGst ? `${billSettings.roomGstRate}% Room GST` : 'Without GST — Bill of Supply 0%'})
+              <View style={styles.cardBox}>
+                <Text style={styles.secTitle}>GST ON THIS BILL</Text>
+                <View style={styles.hybridModes}>
+                  {([
+                    ['non_gst', 'Non-GST'],
+                    ['gst_extra', 'GST Extra'],
+                    ['including_gst', 'Including GST'],
+                  ] as Array<[GstMode, string]>).map(([k, label]) => (
+                    <TouchableOpacity
+                      key={k}
+                      onPress={() => {
+                        setGstMode(k);
+                        setGuestPaysText('');
+                      }}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: gstMode === k }}
+                      style={[styles.miniChip, { flex: 1, alignItems: 'center', paddingVertical: 9 }, gstMode === k && styles.miniChipActive]}
+                    >
+                      <Text style={[styles.miniChipTxt, gstMode === k && styles.miniChipTxtActive]}>{label}</Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+                <Text style={styles.hintTxt}>
+                  {gstMode === 'non_gst'
+                    ? 'Bill of Supply: no GST on the room.'
+                    : gstMode === 'gst_extra'
+                    ? `${billSettings.roomGstRate}% GST is added on top of the room rate.`
+                    : `The room rate already has ${billSettings.roomGstRate}% GST inside it.`}
                 </Text>
-              </TouchableOpacity>
+              </View>
             )}
+
+            {/* Guest details on the bill (same as /admin check-out) */}
+            <View style={styles.cardBox}>
+              <TouchableOpacity onPress={() => setShowGuestEdit((p) => !p)} style={styles.hdr}>
+                <Text style={styles.secTitle}>GUEST DETAILS ON BILL</Text>
+                <Text style={styles.linkTxt}>{showGuestEdit ? 'Close' : 'Edit'}</Text>
+              </TouchableOpacity>
+              {showGuestEdit ? (
+                <View>
+                  <Text style={styles.lbl}>Guest name</Text>
+                  <TextInput value={gName} onChangeText={setGName} style={styles.input} />
+                  <Text style={styles.lbl}>Company name</Text>
+                  <TextInput value={gCompany} onChangeText={setGCompany} style={styles.input} placeholder="Optional" placeholderTextColor="#ABA397" />
+                  <Text style={styles.lbl}>Company GSTIN</Text>
+                  <TextInput
+                    value={gGstin}
+                    onChangeText={(t) => setGGstin(t.toUpperCase())}
+                    autoCapitalize="characters"
+                    maxLength={15}
+                    style={styles.input}
+                    placeholder="15 characters, optional"
+                    placeholderTextColor="#ABA397"
+                  />
+                  <Text style={styles.lbl}>Address</Text>
+                  <TextInput value={gAddress} onChangeText={setGAddress} style={styles.input} placeholder="Optional" placeholderTextColor="#ABA397" />
+                  <View style={styles.twoCol}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.lbl}>Check-in time</Text>
+                      <TextInput value={gInTime} onChangeText={setGInTime} style={styles.input} placeholder="HH:MM" placeholderTextColor="#ABA397" maxLength={5} />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.lbl}>Check-out time</Text>
+                      <TextInput value={gOutTime} onChangeText={setGOutTime} style={styles.input} placeholder="HH:MM" placeholderTextColor="#ABA397" maxLength={5} />
+                    </View>
+                  </View>
+                  <Text style={styles.hintTxt}>Changes are saved on the stay and printed on the bill. Time in 24-hour form, e.g. 14:30.</Text>
+                </View>
+              ) : (
+                <Text style={styles.hintTxt} numberOfLines={2}>
+                  {gName || booking.guestName}
+                  {gCompany ? ` · ${gCompany}` : ''}
+                  {gGstin ? ` · GSTIN ${gGstin}` : ''}
+                </Text>
+              )}
+            </View>
 
             {/* Extra / Damage / Late Checkout / Discount Adjustments */}
             <View style={styles.cardBox}>
@@ -544,6 +753,57 @@ export const CheckoutClearanceModal: React.FC<CheckoutClearanceModalProps> = ({
                   <TextInput value={discount} onChangeText={setDiscount} keyboardType="numeric" style={styles.input} />
                 </View>
               </View>
+              <View style={styles.twoCol}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.lbl}>Billable nights</Text>
+                  <TextInput
+                    value={nightsText}
+                    onChangeText={(t) => {
+                      setNightsText(t.replace(/[^0-9]/g, ''));
+                      setGuestPaysText('');
+                    }}
+                    keyboardType="number-pad"
+                    placeholder={`${billedNights || '-'} (auto)`}
+                    placeholderTextColor="#ABA397"
+                    style={styles.input}
+                  />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.lbl}>Guest pays (final ₹)</Text>
+                  <View style={{ flexDirection: 'row', gap: 6 }}>
+                    <TextInput
+                      value={guestPaysText}
+                      onChangeText={(t) => setGuestPaysText(t.replace(/[^0-9.]/g, ''))}
+                      keyboardType="numeric"
+                      placeholder={formatMoney(b.grandTotal)}
+                      placeholderTextColor="#ABA397"
+                      style={[styles.input, { flex: 1 }]}
+                    />
+                    <TouchableOpacity onPress={applyGuestPays} style={styles.applyBtn} accessibilityLabel="Apply guest pays amount">
+                      <Check size={14} color="#fff" />
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              </View>
+              <Text style={styles.hintTxt}>
+                Billable nights: leave empty to count from the dates. Guest pays: the difference becomes a discount and GST is worked out again.
+              </Text>
+              <TouchableOpacity
+                onPress={() => {
+                  setGuestPaysText('');
+                  setTariffTarget({
+                    mode: 'tariff',
+                    stayId: checkin?.id || booking.id,
+                    guestName: booking.guestName || 'Guest',
+                    roomNumber: booking.roomNumber,
+                    checkin: (checkin as any) || null,
+                    booking: booking as any,
+                  });
+                }}
+                style={[styles.hybridChip, { alignSelf: 'flex-start', marginTop: 8 }]}
+              >
+                <Text style={styles.hybridChipTxt}>Change night-wise tariff</Text>
+              </TouchableOpacity>
             </View>
 
             {/* Full Folio Summary */}
@@ -889,6 +1149,7 @@ export const CheckoutClearanceModal: React.FC<CheckoutClearanceModalProps> = ({
           </View>
         </View>
       </View>
+      <StayTariffSheet target={tariffTarget} onClose={() => setTariffTarget(null)} />
     </Modal>
   );
 };
@@ -1198,6 +1459,15 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: COLORS.espresso,
     fontVariant: ['tabular-nums'],
+  },
+  hintTxt: { fontSize: 11, color: COLORS.textSecondary, marginTop: 6, lineHeight: 15 },
+  applyBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 10,
+    backgroundColor: COLORS.emerald,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   linkTxt: {
     fontSize: 11,

@@ -205,6 +205,10 @@ interface PmsContextValue {
     splitFoodPayments?: Array<{ amount: number; method: string; reference?: string; note?: string }>;
     foodGstEnabled?: boolean;
     allowCreditCheckout?: boolean;
+    /** Nights to bill, set on the check-out screen (same as /admin). */
+    billableNightsOverride?: number;
+    /** Guest name, company, GSTIN, address and times changed on the check-out screen. */
+    guestEdits?: { guestName?: string; companyName?: string; gstNumber?: string; address?: string; checkInTime?: string; checkOutTime?: string };
   }) => Promise<{ ok: boolean; invoice?: Invoice; foodInvoice?: Invoice; error?: string }>;
   reviseCheckoutFull: (payload: Record<string, any>) => Promise<{ ok: boolean; error?: string }>;
   /** Hotel linen laundry action on the server (same as /admin). */
@@ -1460,9 +1464,19 @@ export const PmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         ? additionalPayments.map((p) => p.method).join(' + ')
         : additionalPayments[0]?.method || input.paymentMethod || 'UPI';
 
+    // The GST mode and billable nights picked on the check-out screen (the server applies the same).
+    const coInclusive = input.gstMode ? input.gstMode === 'including_gst' : undefined;
+    const coPatch = <T extends Record<string, any> | undefined>(r: T): T =>
+      r
+        ? ({
+            ...r,
+            ...(coInclusive !== undefined ? { roomRateIncludesGst: coInclusive } : {}),
+            ...(input.billableNightsOverride ? { billableNightsOverride: input.billableNightsOverride } : {}),
+          } as T)
+        : r;
     const { folio, bill } = buildStayBill({
-      booking: bkg,
-      checkin: chk,
+      booking: coPatch(bkg as any),
+      checkin: coPatch(chk as any),
       posOrders: state.posOrders,
       laundryOrders: state.laundryOrders,
       waterBottles: state.waterBottles,
@@ -1724,6 +1738,8 @@ export const PmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         : undefined,
       foodGstEnabled: input.foodGstEnabled,
       allowCreditCheckout: Boolean(input.allowCreditCheckout),
+      ...(input.billableNightsOverride ? { billableNightsOverride: input.billableNightsOverride } : {}),
+      ...(input.guestEdits && Object.keys(input.guestEdits).length ? { guestEdits: input.guestEdits } : {}),
     });
     let res: { ok: boolean; error?: string } = v2Checkout;
     if (v2Checkout.ok) {
