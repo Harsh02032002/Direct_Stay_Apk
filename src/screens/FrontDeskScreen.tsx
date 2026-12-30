@@ -98,6 +98,7 @@ import {
   addDaysIso,
   hallRentFor,
   hotelHalls,
+  normalizeHall,
   slotHours,
   timeToMin,
 } from '../utils/banquet';
@@ -163,6 +164,7 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
     extendGuestStay,
     recordStayPayment,
     savePosAdvanceBookings,
+    updateHotelProfileSettings,
   } = usePms();
   const [settleTarget, setSettleTarget] = useState<{
     bookingId: string;
@@ -274,6 +276,9 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
   const [hallNc, setHallNc] = useState(false);
   const [hallTarget, setHallTarget] = useState('');
   const [hallUtr, setHallUtr] = useState('');
+  /** Quick "+ Add Hall" form inside the check-in hall picker (saves to Property Setup → Banquet Halls). */
+  const [newHall, setNewHall] = useState<null | { name: string; capacity: string; fullDayRent: string; halfDayRent: string; hourlyRent: string; perPlateRate: string; gstRate: string }>(null);
+  const [savingHall, setSavingHall] = useState(false);
   // Banquet lines already saved on a reservation that is being edited or checked in.
   const [keptBanquetServices, setKeptBanquetServices] = useState<BookedServiceSelection[]>([]);
   const [stayHours, setStayHours] = useState('3');
@@ -1090,6 +1095,30 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
       setSubmitting(false);
     }
   };
+
+  const saveNewHall = async () => {
+    if (!newHall) return;
+    const name = newHall.name.trim();
+    const all = hotelHalls(hotelProfile);
+    if (!name) return toast.error('Enter the hall name.', 'Hall Name');
+    if (!(Number(newHall.capacity) > 0)) return toast.error('Enter how many guests the hall can hold.', 'Capacity');
+    if (!(Number(newHall.fullDayRent) > 0 || Number(newHall.halfDayRent) > 0 || Number(newHall.hourlyRent) > 0)) {
+      return toast.error('Enter at least one rent: full day, half day or per hour.', 'Hall Rent');
+    }
+    if (all.some((h) => h.name.toLowerCase() === name.toLowerCase())) return toast.error(`A hall named "${name}" already exists.`, 'Duplicate');
+    const hall = normalizeHall({ ...newHall, name, id: `HALL-${Date.now()}`, active: true });
+    setSavingHall(true);
+    try {
+      await updateHotelProfileSettings({ banquetHalls: [...all, hall] });
+      setHallId(hall.id);
+      setHallPlate(hall.perPlateRate > 0 ? String(hall.perPlateRate) : '');
+      setNewHall(null);
+      toast.success(`${hall.name} added and selected. It is also in More → Banquet Halls.`, 'Banquet Hall');
+    } finally {
+      setSavingHall(false);
+    }
+  };
+
 
   const goToFormStep = (target: number) => {
     const next = Math.max(1, Math.min(4, target));
@@ -2340,10 +2369,16 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
                         <Text style={{ fontWeight: '800', color: COLORS.textPrimary, fontSize: 13.5 }}>Book banquet hall for this event</Text>
                       </TouchableOpacity>
                       {hallOn || hallOnlyMode ? (
-                        eventHalls.length === 0 ? (
-                          <Text style={{ fontSize: 12, color: '#B42318' }}>
-                            No banquet halls added yet. Add them in More → Banquet → Halls.
-                          </Text>
+                        eventHalls.length === 0 && !newHall ? (
+                          <View style={{ gap: 6 }}>
+                            <Text style={{ fontSize: 12, color: '#B42318' }}>No banquet halls added yet.</Text>
+                            <TouchableOpacity
+                              onPress={() => setNewHall({ name: '', capacity: '', fullDayRent: '', halfDayRent: '', hourlyRent: '', perPlateRate: '', gstRate: '18' })}
+                              style={{ paddingVertical: 9, borderRadius: 10, alignItems: 'center', backgroundColor: COLORS.goldDark }}
+                            >
+                              <Text style={{ color: '#FFFFFF', fontWeight: '800', fontSize: 12.5 }}>+ Add Hall</Text>
+                            </TouchableOpacity>
+                          </View>
                         ) : (
                           <View style={{ gap: 6 }}>
                             <Text style={{ fontSize: 11, color: COLORS.textSecondary }}>
@@ -2412,7 +2447,123 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
                                 <TextInput value={hallFoc} onChangeText={setHallFoc} keyboardType="numeric" placeholder="0" placeholderTextColor={COLORS.textMuted} style={[styles.input, { backgroundColor: '#FFFFFF' }]} />
                               </View>
                             </View>
-                            <Text style={styles.inputLabel}>Choose Hall *</Text>
+                            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                              <Text style={styles.inputLabel}>Choose Hall *</Text>
+                              <TouchableOpacity
+                                onPress={() =>
+                                  setNewHall((v) => (v ? null : { name: '', capacity: '', fullDayRent: '', halfDayRent: '', hourlyRent: '', perPlateRate: '', gstRate: '18' }))
+                                }
+                                style={{ paddingHorizontal: 10, paddingVertical: 5, borderRadius: 8, borderWidth: 1, borderColor: COLORS.goldDark, backgroundColor: '#FFFFFF' }}
+                                testID="add-hall-inline"
+                              >
+                                <Text style={{ fontSize: 11.5, fontWeight: '800', color: COLORS.goldDark }}>{newHall ? 'Close' : '+ Add Hall'}</Text>
+                              </TouchableOpacity>
+                            </View>
+                            {newHall ? (
+                              <View style={{ padding: 10, borderRadius: 10, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: COLORS.goldBorder, gap: 6 }}>
+                                <Text style={{ fontSize: 12.5, fontWeight: '800', color: COLORS.espresso }}>New banquet hall</Text>
+                                <View style={{ flexDirection: 'row', gap: 8 }}>
+                                  <View style={{ flex: 1 }}>
+                                    <Text style={styles.inputLabel}>Hall name *</Text>
+                                    <TextInput
+                                      value={newHall.name}
+                                      onChangeText={(v) => setNewHall((x) => (x ? { ...x, name: v } : x))}
+                                      keyboardType="default"
+                                      placeholder="e.g. Grand Hall"
+                                      placeholderTextColor={COLORS.textMuted}
+                                      style={[styles.input, { backgroundColor: '#FFFFFF', marginBottom: 0 }]}
+                                      testID="new-hall-name"
+                                    />
+                                  </View>
+                                  <View style={{ flex: 1 }}>
+                                    <Text style={styles.inputLabel}>Capacity (guests) *</Text>
+                                    <TextInput
+                                      value={newHall.capacity}
+                                      onChangeText={(v) => setNewHall((x) => (x ? { ...x, capacity: v } : x))}
+                                      keyboardType="numeric"
+                                      placeholder="200"
+                                      placeholderTextColor={COLORS.textMuted}
+                                      style={[styles.input, { backgroundColor: '#FFFFFF', marginBottom: 0 }]}
+                                      testID="new-hall-capacity"
+                                    />
+                                  </View>
+                                </View>
+                                <View style={{ flexDirection: 'row', gap: 8 }}>
+                                  <View style={{ flex: 1 }}>
+                                    <Text style={styles.inputLabel}>Full day rent ₹</Text>
+                                    <TextInput
+                                      value={newHall.fullDayRent}
+                                      onChangeText={(v) => setNewHall((x) => (x ? { ...x, fullDayRent: v } : x))}
+                                      keyboardType="numeric"
+                                      placeholder="20000"
+                                      placeholderTextColor={COLORS.textMuted}
+                                      style={[styles.input, { backgroundColor: '#FFFFFF', marginBottom: 0 }]}
+                                      testID="new-hall-fullDayRent"
+                                    />
+                                  </View>
+                                  <View style={{ flex: 1 }}>
+                                    <Text style={styles.inputLabel}>Half day rent ₹</Text>
+                                    <TextInput
+                                      value={newHall.halfDayRent}
+                                      onChangeText={(v) => setNewHall((x) => (x ? { ...x, halfDayRent: v } : x))}
+                                      keyboardType="numeric"
+                                      placeholder="12000"
+                                      placeholderTextColor={COLORS.textMuted}
+                                      style={[styles.input, { backgroundColor: '#FFFFFF', marginBottom: 0 }]}
+                                      testID="new-hall-halfDayRent"
+                                    />
+                                  </View>
+                                </View>
+                                <View style={{ flexDirection: 'row', gap: 8 }}>
+                                  <View style={{ flex: 1 }}>
+                                    <Text style={styles.inputLabel}>Per hour rent ₹</Text>
+                                    <TextInput
+                                      value={newHall.hourlyRent}
+                                      onChangeText={(v) => setNewHall((x) => (x ? { ...x, hourlyRent: v } : x))}
+                                      keyboardType="numeric"
+                                      placeholder="3000"
+                                      placeholderTextColor={COLORS.textMuted}
+                                      style={[styles.input, { backgroundColor: '#FFFFFF', marginBottom: 0 }]}
+                                      testID="new-hall-hourlyRent"
+                                    />
+                                  </View>
+                                  <View style={{ flex: 1 }}>
+                                    <Text style={styles.inputLabel}>Plate rate ₹</Text>
+                                    <TextInput
+                                      value={newHall.perPlateRate}
+                                      onChangeText={(v) => setNewHall((x) => (x ? { ...x, perPlateRate: v } : x))}
+                                      keyboardType="numeric"
+                                      placeholder="500"
+                                      placeholderTextColor={COLORS.textMuted}
+                                      style={[styles.input, { backgroundColor: '#FFFFFF', marginBottom: 0 }]}
+                                      testID="new-hall-perPlateRate"
+                                    />
+                                  </View>
+                                </View>
+                                <View style={{ flexDirection: 'row', gap: 8 }}>
+                                  <View style={{ flex: 1 }}>
+                                    <Text style={styles.inputLabel}>GST %</Text>
+                                    <TextInput
+                                      value={newHall.gstRate}
+                                      onChangeText={(v) => setNewHall((x) => (x ? { ...x, gstRate: v } : x))}
+                                      keyboardType="numeric"
+                                      placeholder="18"
+                                      placeholderTextColor={COLORS.textMuted}
+                                      style={[styles.input, { backgroundColor: '#FFFFFF', marginBottom: 0 }]}
+                                      testID="new-hall-gstRate"
+                                    />
+                                  </View>
+                                </View>
+                                <TouchableOpacity
+                                  disabled={savingHall}
+                                  onPress={saveNewHall}
+                                  style={{ marginTop: 4, paddingVertical: 10, borderRadius: 10, alignItems: 'center', backgroundColor: COLORS.goldDark }}
+                                  testID="new-hall-save"
+                                >
+                                  <Text style={{ color: '#FFFFFF', fontWeight: '800', fontSize: 13 }}>{savingHall ? 'Saving...' : 'Save Hall & Select'}</Text>
+                                </TouchableOpacity>
+                              </View>
+                            ) : null}
                             {eventHalls.map((h) => {
                               const hs = hallStatusOf(h);
                               const on = hallId === h.id;
