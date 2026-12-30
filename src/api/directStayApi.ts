@@ -1278,3 +1278,71 @@ export async function allocateInvoiceNumberApi(
     return { ok: false, error: err?.message || 'Network error' };
   }
 }
+
+/** Same /admin endpoint as Channel Manager → Rate Calendar: rooms left, Stop Sell, OTA rates and plans. */
+export async function fetchOtaRateCalendarApi(
+  session: AdminSession,
+  startDate: string,
+  days: number,
+  apiBaseUrl: string = LIVE_API_BASE_URL
+): Promise<{ ok: boolean; data?: any; error?: string }> {
+  try {
+    const q = `hotelId=${encodeURIComponent(session.hotelId)}&startDate=${encodeURIComponent(startDate)}&days=${days}`;
+    const res = await fetch(`${apiBaseUrl}/api/ota/state?${q}`, {
+      headers: { ...buildAuthHeaders(session), 'x-target-hotel-id': session.hotelId },
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok || !json?.success) return { ok: false, error: json?.error || `HTTP ${res.status}` };
+    return { ok: true, data: json };
+  } catch (err: any) {
+    return { ok: false, error: err?.message || 'Network error' };
+  }
+}
+
+/** Change OTA rates and/or Stop Sell for categories on dates (server checks and writes the audit log). */
+export async function saveOtaRateCalendarApi(
+  session: AdminSession,
+  body: {
+    categories: string[];
+    startDate: string;
+    endDate: string;
+    weekdays?: number[];
+    planCode?: string;
+    values?: { base?: number; extraAdult?: number; extraChild?: number };
+    stopSell?: boolean;
+  },
+  apiBaseUrl: string = LIVE_API_BASE_URL
+): Promise<{ ok: boolean; data?: any; error?: string }> {
+  try {
+    const res = await fetch(`${apiBaseUrl}/api/ota/rate-calendar`, {
+      method: 'POST',
+      headers: { ...buildAuthHeaders(session), 'x-target-hotel-id': session.hotelId },
+      body: JSON.stringify({ hotelId: session.hotelId, ...body }),
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok || !json?.success) return { ok: false, error: json?.error || `HTTP ${res.status}` };
+    return { ok: true, data: json };
+  } catch (err: any) {
+    return { ok: false, error: err?.message || 'Network error' };
+  }
+}
+
+/** Save the hotel's extra meal plans (EP, CP, MAP, AP always stay). */
+export async function saveOtaRatePlansApi(
+  session: AdminSession,
+  plans: Array<{ code: string; name: string }>,
+  apiBaseUrl: string = LIVE_API_BASE_URL
+): Promise<{ ok: boolean; data?: any; error?: string }> {
+  try {
+    const res = await fetch(`${apiBaseUrl}/api/ota/rate-plans`, {
+      method: 'POST',
+      headers: { ...buildAuthHeaders(session), 'x-target-hotel-id': session.hotelId },
+      body: JSON.stringify({ hotelId: session.hotelId, plans }),
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok || !json?.success) return { ok: false, error: json?.error || `HTTP ${res.status}` };
+    return { ok: true, data: json };
+  } catch (err: any) {
+    return { ok: false, error: err?.message || 'Network error' };
+  }
+}

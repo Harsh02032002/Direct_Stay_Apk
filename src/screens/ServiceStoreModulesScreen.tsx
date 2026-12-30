@@ -12,6 +12,7 @@ import { foodAdvanceView } from '../utils/foodAdvance';
 import { CheckCircle2, Plus, Sparkles, UtensilsCrossed, Boxes, Globe2, Droplets } from 'lucide-react-native';
 import { usePms } from '../context/PmsContext';
 import { LinenLaundryDesk } from './LinenLaundryModule';
+import { OtaRateCalendar } from './OtaRateCalendar';
 import { COLORS } from '../theme/colors';
 import { SubTabStrip } from '../components/SubTabStrip';
 import { DateFilterBar, matchesQuickDateFilter, QuickDateFilter } from '../components/DateFilterBar';
@@ -100,7 +101,7 @@ export const ServiceStoreModulesScreen: React.FC<Props> = ({ moduleId, initialSu
   const [vndCat, setVndCat] = useState('Housekeeping & Linen');
 
   // OTA state
-  const [otaTab, setOtaTab] = useState<'channels' | 'agents' | 'feed'>('channels');
+  const [otaTab, setOtaTab] = useState<'calendar' | 'channels' | 'agents' | 'feed'>('calendar');
 
   useEffect(() => {
     if (!initialSubTab) return;
@@ -108,7 +109,7 @@ export const ServiceStoreModulesScreen: React.FC<Props> = ({ moduleId, initialSu
       setHkTab(initialSubTab as any);
     } else if (moduleId === 'inventory' && ['stock', 'po', 'vendors'].includes(initialSubTab)) {
       setInvTab(initialSubTab as any);
-    } else if (moduleId === 'otaManager' && ['channels', 'agents', 'feed'].includes(initialSubTab)) {
+    } else if (moduleId === 'otaManager' && ['calendar', 'channels', 'agents', 'feed'].includes(initialSubTab)) {
       setOtaTab(initialSubTab as any);
     }
   }, [moduleId, initialSubTab, initialNavTick]);
@@ -1335,12 +1336,14 @@ export const ServiceStoreModulesScreen: React.FC<Props> = ({ moduleId, initialSu
         activeId={otaTab}
         onSelect={(id) => setOtaTab(id as any)}
         tabs={[
+          { id: 'calendar', label: 'Rate Calendar' },
           { id: 'channels', label: 'Connected OTAs', count: state.otaChannels.length, Icon: Globe2 },
           { id: 'agents', label: 'Travel Agents', count: state.travelAgents.length },
           { id: 'feed', label: 'OTA Bookings', count: otaBookings.length },
         ]}
       />
-      <ScrollView contentContainerStyle={styles.scroll}>
+      <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
+        {otaTab === 'calendar' && <OtaRateCalendar />}
         {otaTab === 'channels' && (
           <View style={styles.card}>
             <Text style={styles.cardTitle}>Connect / Sync OTA Channel</Text>

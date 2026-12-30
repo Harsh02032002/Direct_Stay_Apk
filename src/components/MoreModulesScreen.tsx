@@ -178,6 +178,7 @@ const MODULE_TILES: ModuleTile[] = [
     group: 'Management & Channels',
     neutral: true,
     subs: [
+      { id: 'calendar', label: 'Rate Calendar' },
       { id: 'channels', label: 'Connected OTAs' },
       { id: 'agents', label: 'Travel agents' },
       { id: 'feed', label: 'OTA bookings' },
