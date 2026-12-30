@@ -1299,6 +1299,24 @@ export async function fetchOtaRateCalendarApi(
   }
 }
 
+/** Base rate per category and meal plan set on the Channel Manager rate calendar for one date. */
+export async function fetchCalendarRatesForDateApi(
+  session: AdminSession,
+  date: string,
+  apiBaseUrl: string = LIVE_API_BASE_URL
+): Promise<Record<string, Record<string, number>>> {
+  try {
+    const q = `hotelId=${encodeURIComponent(session.hotelId)}&date=${encodeURIComponent(date)}`;
+    const res = await fetch(`${apiBaseUrl}/api/ota/calendar-rates?${q}`, {
+      headers: { ...buildAuthHeaders(session), 'x-target-hotel-id': session.hotelId },
+    });
+    const json = await res.json().catch(() => ({}));
+    return res.ok && json?.success && json.rates && typeof json.rates === 'object' ? json.rates : {};
+  } catch {
+    return {};
+  }
+}
+
 /** Change OTA rates and/or Stop Sell for categories on dates (server checks and writes the audit log). */
 export async function saveOtaRateCalendarApi(
   session: AdminSession,

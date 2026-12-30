@@ -81,7 +81,7 @@ import {
   SplitPayRow,
 } from '../components/CheckoutClearanceModal';
 import { toast } from '../utils/toast';
-import { findGuestIdFromProfileApi, resolveMediaUri, saveGuestIdToProfileApi } from '../api/directStayApi';
+import { fetchCalendarRatesForDateApi, findGuestIdFromProfileApi, resolveMediaUri, saveGuestIdToProfileApi } from '../api/directStayApi';
 import { EditCheckoutSheet, EditCheckoutTarget } from '../components/EditCheckoutSheet';
 import { StayTariffSheet, StayTariffTarget, StayTariffMode } from '../components/StayTariffSheet';
 import { BoardActions, BoardItem, BoardTab, GuestBoard } from '../components/GuestBoard';
@@ -407,6 +407,34 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
     if (prefillBooking.mobile) setMobile(prefillBooking.mobile);
     if (prefillBooking.email) setEmail(prefillBooking.email);
   }, [prefillBooking, initialNavTick]);
+  // New check-in / booking: use the Channel Manager rate calendar rate for this room category, meal plan
+  // and check-in date as the tariff. A tariff the staff typed is never overwritten.
+  const calendarAutoRateRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (!session || bulkMode || linkedBookingId || editingReservationId || !roomNumber || !checkInDate) return;
+    const rm = state.rooms.find((r) => String(r.number) === String(roomNumber));
+    if (!rm) return;
+    let cancelled = false;
+    fetchCalendarRatesForDateApi(session, checkInDate).then((rates) => {
+      if (cancelled) return;
+      const byPlan = Object.entries(rates).find(
+        ([cat]) => cat.trim().toLowerCase() === String(rm.category || '').trim().toLowerCase()
+      )?.[1];
+      const calRate = Number(byPlan?.[String(mealPlan || 'EP').toUpperCase()] || 0);
+      const catalog = Number(rm.rate || 0);
+      const lastAuto = calendarAutoRateRef.current;
+      const next = calRate > 0 ? calRate : catalog;
+      setRatePerNight((prev) => {
+        const p = Number(prev || 0);
+        const untouched = !p || p === catalog || p === 2000 || (lastAuto !== null && p === lastAuto);
+        return untouched && next > 0 ? String(next) : prev;
+      });
+      calendarAutoRateRef.current = calRate > 0 ? calRate : null;
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [session, roomNumber, checkInDate, mealPlan, bulkMode, linkedBookingId, editingReservationId, state.rooms]);
   const [selectedServiceIds, setSelectedServiceIds] = useState<string[]>([]);
   const [newSrvName, setNewSrvName] = useState('');
   const [newSrvPrice, setNewSrvPrice] = useState('300');
@@ -2987,7 +3015,8 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
                         onPress={() => {
                           if (bulkMode) {
                             toggleBulkRoom(rm.number);
-                          } else {
+                          } else if (rm.number !== roomNumber) {
+                            // Same room tapped again keeps the tariff (calendar rate or what staff typed).
                             setRoomNumber(rm.number);
                             setRatePerNight(String(rm.rate || 2000));
                           }
