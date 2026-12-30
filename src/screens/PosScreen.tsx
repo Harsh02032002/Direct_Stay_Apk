@@ -57,6 +57,9 @@ import {
   resolvePayStatus,
 } from '../utils/posBilling';
 import { foodAdvanceView } from '../utils/foodAdvance';
+import { isQrOrderAwaitingResponse } from '../utils/qrOrderAlerts';
+import { usePosQrOrderAlert } from '../utils/usePosQrOrderAlert';
+import { PosDailySalesReport } from '../components/PosDailySalesReport';
 import {
   addDaysIst,
   getTodayIst,
@@ -82,6 +85,7 @@ export type PosSubTab =
   | 'catalog'
   | 'qr_menu'
   | 'reports'
+  | 'daily_sales'
   | 'settings';
 
 interface PosCartLine {
@@ -154,7 +158,7 @@ export const PosScreen: React.FC<PosScreenProps> = ({ roomServiceTarget, initial
   const [advFormOpen, setAdvFormOpen] = useState(false);
   const ticketCardY = useRef(0);
   useEffect(() => {
-    const valid = ['terminal', 'advance_booking', 'kds', 'orders_current', 'orders_history', 'tables', 'catalog', 'qr_menu', 'reports', 'settings'];
+    const valid = ['terminal', 'advance_booking', 'kds', 'orders_current', 'orders_history', 'tables', 'catalog', 'qr_menu', 'reports', 'daily_sales', 'settings'];
     if (initialSubTab && valid.includes(initialSubTab)) setActiveTab(initialSubTab as PosSubTab);
   }, [initialSubTab, initialNavTick]);
 
@@ -565,6 +569,7 @@ export const PosScreen: React.FC<PosScreenProps> = ({ roomServiceTarget, initial
     tabs.push({ id: 'catalog', label: 'Menu & Catalog', badge: state.posItems.length });
     tabs.push({ id: 'qr_menu', label: 'Digital QR' });
     tabs.push({ id: 'reports', label: 'POS Reports' });
+    tabs.push({ id: 'daily_sales', label: 'Daily Sales' });
     tabs.push({ id: 'settings', label: 'POS Settings' });
     return tabs;
   }, [
@@ -934,6 +939,25 @@ export const PosScreen: React.FC<PosScreenProps> = ({ roomServiceTarget, initial
       return true;
     });
   }, [state.posOrders, showServedKds, kdsStation]);
+
+  // Guest QR-menu orders waiting for Accept / Reject: beep + bar on top (same as /admin).
+  const qrWaiting = useMemo(
+    () => (state.posOrders || []).filter((o) => isQrOrderAwaitingResponse(o as any, String(session?.hotelId || ''), todayIst)),
+    [state.posOrders, session?.hotelId, todayIst]
+  );
+  usePosQrOrderAlert(
+    qrWaiting.map((o) => o.id),
+    refreshLiveState,
+    Boolean(session)
+  );
+  const [qrBusyId, setQrBusyId] = useState('');
+  const acceptQrOrder = async (order: PosOrder) => {
+    setQrBusyId(order.id);
+    const res = await updatePosOrder(order.id, { kotStatus: 'Kitchen Accepted', status: 'Kitchen Accepted' } as any);
+    setQrBusyId('');
+    if (res?.ok === false) toast.error(res.error || 'Could not accept the order.', 'QR order');
+    else toast.success(`QR order ${order.orderNumber || ''} sent to the kitchen.`, 'Accepted');
+  };
 
   const advanceKotStage = async (order: PosOrder) => {
     const cur = order.kotStatus || 'KOT Sent';
@@ -1369,6 +1393,41 @@ export const PosScreen: React.FC<PosScreenProps> = ({ roomServiceTarget, initial
           </TouchableOpacity>
         </View>
       </View>
+
+      {qrWaiting.length > 0 ? (
+        <View style={styles.qrAlertBar}>
+          <Text style={styles.qrAlertTitle}>
+            {qrWaiting.length > 1 ? `${qrWaiting.length} new QR orders` : 'New QR order'}: accept or reject
+          </Text>
+          {qrWaiting.map((o) => {
+            const place = o.roomNumber ? `Room ${o.roomNumber}` : o.tableNumber ? `Table ${o.tableNumber}` : o.orderType || '';
+            const amount = Number((o as any).grandTotal ?? (o as any).total ?? 0) || 0;
+            return (
+              <View key={o.id} style={styles.qrAlertRow}>
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text style={styles.qrAlertTxt} numberOfLines={1}>
+                    {o.orderNumber || o.id} · {place}
+                  </Text>
+                  <Text style={styles.qrAlertSub} numberOfLines={1}>
+                    {(o.items || []).length} item{(o.items || []).length === 1 ? '' : 's'}
+                    {amount > 0 ? ` · ${formatMoney(amount)}` : ''}
+                  </Text>
+                </View>
+                <TouchableOpacity
+                  disabled={qrBusyId === o.id}
+                  onPress={() => acceptQrOrder(o)}
+                  style={[styles.qrAcceptBtn, qrBusyId === o.id && { opacity: 0.5 }]}
+                >
+                  <Text style={styles.qrBtnTxt}>Accept</Text>
+                </TouchableOpacity>
+                <TouchableOpacity onPress={() => setVoidTarget(o)} style={styles.qrRejectBtn}>
+                  <Text style={styles.qrBtnTxt}>Reject</Text>
+                </TouchableOpacity>
+              </View>
+            );
+          })}
+        </View>
+      ) : null}
 
       {/* SUB-TAB STRIP (ALL /admin POS SUB-TABS) */}
       <SubTabStrip
@@ -3003,6 +3062,15 @@ export const PosScreen: React.FC<PosScreenProps> = ({ roomServiceTarget, initial
           </View>
         ) : null}
 
+        {activeTab === 'daily_sales' ? (
+          <PosDailySalesReport
+            orders={state.posOrders as any[]}
+            menuItems={state.posItems as any[]}
+            hotelName={String(hotelProfile?.posRestaurantName || hotelProfile?.name || '')}
+            printedBy={String(session?.username || '')}
+          />
+        ) : null}
+
         {/* ================================================================== */}
         {/* 9. POS REPORTS & F&B SALES ANALYTICS                               */}
         {/* ================================================================== */}
@@ -3542,6 +3610,23 @@ export const PosScreen: React.FC<PosScreenProps> = ({ roomServiceTarget, initial
 };
 
 const styles = StyleSheet.create({
+  qrAlertBar: {
+    marginHorizontal: 12,
+    marginTop: 8,
+    padding: 10,
+    borderRadius: 12,
+    backgroundColor: '#FFF4E5',
+    borderWidth: 1.5,
+    borderColor: '#F59E0B',
+    gap: 8,
+  },
+  qrAlertTitle: { fontSize: 13, fontWeight: '800', color: '#92400E' },
+  qrAlertRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  qrAlertTxt: { fontSize: 12.5, fontWeight: '700', color: COLORS.textPrimary },
+  qrAlertSub: { fontSize: 11, color: COLORS.textSecondary },
+  qrAcceptBtn: { backgroundColor: '#059669', paddingHorizontal: 14, paddingVertical: 8, borderRadius: 8 },
+  qrRejectBtn: { backgroundColor: '#DC2626', paddingHorizontal: 14, paddingVertical: 8, borderRadius: 8 },
+  qrBtnTxt: { color: '#FFFFFF', fontSize: 12, fontWeight: '800' },
   root: { flex: 1, backgroundColor: COLORS.bg },
   posHeader: {
     backgroundColor: '#FFFFFF',

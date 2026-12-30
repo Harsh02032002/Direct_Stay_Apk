@@ -683,6 +683,10 @@ export interface HotelProfile {
   panNumber?: string;
   logoUrl?: string;
   website?: string;
+  /** POS bill branding set in POS settings on /admin (food bills only). */
+  posRestaurantName?: string;
+  posLogoUrl?: string;
+  posFssaiNumber?: string;
   checkInTime?: string;
   checkOutTime?: string;
   invoicePrefix?: string;

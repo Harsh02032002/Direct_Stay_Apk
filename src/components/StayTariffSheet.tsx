@@ -29,7 +29,8 @@ import {
 } from '../utils/stayTariff';
 import { SingleDateCalendarModal, TimeClockModal } from './DateTimePickers';
 
-export type StayTariffMode = 'extend' | 'late';
+/** 'tariff' = change night rates only (no new check-out date), opened from the check-out screen. */
+export type StayTariffMode = 'extend' | 'late' | 'tariff';
 
 export interface StayTariffTarget {
   mode: StayTariffMode;
@@ -65,6 +66,7 @@ const StayTariffSheetBody: React.FC<{ target: StayTariffTarget; onClose: () => v
   const { session, hotelProfile, extendStay, setLateCheckOut } = usePms();
   const visible = Boolean(target);
   const mode = target?.mode || 'extend';
+  const isRates = mode === 'extend' || mode === 'tariff';
   const canOverride = canOverrideTariff(session?.role);
 
   const current = useMemo(() => stayNightSchedule(target?.checkin || target?.booking || {}, target?.booking), [target]);
@@ -203,8 +205,8 @@ const StayTariffSheetBody: React.FC<{ target: StayTariffTarget; onClose: () => v
           <View style={styles.hdr}>
             <View style={{ flex: 1 }}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                {mode === 'extend' ? <CalendarPlus size={16} color={COLORS.emerald} /> : <Clock size={16} color={COLORS.amber} />}
-                <Text style={styles.title}>{mode === 'extend' ? 'Continue / Extend Stay' : 'Late Check-Out'}</Text>
+                {isRates ? <CalendarPlus size={16} color={COLORS.emerald} /> : <Clock size={16} color={COLORS.amber} />}
+                <Text style={styles.title}>{mode === 'tariff' ? 'Change Night Tariff' : mode === 'extend' ? 'Continue / Extend Stay' : 'Late Check-Out'}</Text>
               </View>
               <Text style={styles.sub} numberOfLines={2}>
                 {target?.guestName} · Room {target?.roomNumber || '-'} · In {fmtDate(String(target?.checkin?.checkInDate || target?.booking?.checkInDate || '').slice(0, 10))} · Out {fmtDate(currentCheckOut)}
@@ -216,8 +218,10 @@ const StayTariffSheetBody: React.FC<{ target: StayTariffTarget; onClose: () => v
           </View>
 
           <ScrollView style={{ maxHeight: 520 }} keyboardShouldPersistTaps="handled">
-            {mode === 'extend' ? (
+            {isRates ? (
               <>
+                {mode === 'extend' ? (
+                <>
                 <Text style={styles.lbl}>NEW CHECK-OUT DATE</Text>
                 <View style={styles.rowWrap}>
                   <TouchableOpacity onPress={() => setPickDate(true)} style={styles.dateBtn}>
@@ -258,6 +262,8 @@ const StayTariffSheetBody: React.FC<{ target: StayTariffTarget; onClose: () => v
                     />
                     <Text style={styles.hint}>Blank = same as last night ({inr(lastRate)}).</Text>
                   </View>
+                ) : null}
+                </>
                 ) : null}
 
                 <Text style={[styles.lbl, { marginTop: 12 }]}>NIGHT-WISE ROOM TARIFF</Text>
@@ -375,14 +381,14 @@ const StayTariffSheetBody: React.FC<{ target: StayTariffTarget; onClose: () => v
             )}
             <TouchableOpacity
               disabled={busy}
-              onPress={() => (mode === 'extend' ? saveExtend() : saveLate(false))}
+              onPress={() => (isRates ? saveExtend() : saveLate(false))}
               style={[styles.primaryBtn, busy && { opacity: 0.6 }]}
             >
               {busy ? (
                 <ActivityIndicator color={COLORS.espresso} />
               ) : (
                 <Text style={styles.primaryText}>
-                  {mode === 'extend' ? (addedDays ? `Extend to ${fmtDate(newCheckOut)}` : 'Save night rates') : `Add late check-out ${inr(Number.isFinite(fee) ? fee : 0)}`}
+                  {isRates ? (addedDays ? `Extend to ${fmtDate(newCheckOut)}` : 'Save night rates') : `Add late check-out ${inr(Number.isFinite(fee) ? fee : 0)}`}
                 </Text>
               )}
             </TouchableOpacity>

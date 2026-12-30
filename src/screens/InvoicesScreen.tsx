@@ -257,8 +257,18 @@ export function buildInvoiceViewAndPrintData(
     }
   }
 
+  // A separate food bill carries the restaurant's own name, logo and FSSAI number from POS settings (same as /admin).
+  const hp: any = hotelProfile || {};
+  const isFoodBill = Boolean(inv.isSeparateInvoice);
+  const billHotel = isFoodBill
+    ? {
+        ...hp,
+        name: String(hp.posRestaurantName || '').trim() || hp.name,
+        logoUrl: String(hp.posLogoUrl || '').trim() || hp.logoUrl,
+      }
+    : hotelProfile;
   const printBase = toInvoicePrintData({
-    hotel: hotelProfile,
+    hotel: billHotel,
     invoiceNumber: inv.invoiceNumber || inv.id,
     invoiceDate: inv.dateCreated || inv.date || inv.checkOutDate,
     booking: guestOverride,
@@ -282,9 +292,11 @@ export function buildInvoiceViewAndPrintData(
         guests: Number(ev.guests) || 0,
       }
     : undefined;
+  const fssai = isFoodBill ? String(hp.posFssaiNumber || '').trim() : '';
   return {
     ...(eventDetails ? { eventDetails } : {}),
     ...printBase,
+    hotel: { ...printBase.hotel, ...(fssai ? { fssaiNumber: fssai } : {}) },
     invoiceStatus: inv.invoiceStatus,
     documentType: inv.documentType,
     originalInvoiceNumber: inv.originalInvoiceNumber,
