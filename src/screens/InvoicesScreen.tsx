@@ -632,7 +632,7 @@ export const InvoicesScreen: React.FC = () => {
                 </View>
 
                 <Text style={styles.invGuest} numberOfLines={1}>
-                  {inv.guestName} • Room {inv.roomNumber}
+                  {inv.guestName} • {(inv as any).banquetBookingId ? 'Hall' : 'Room'} {inv.roomNumber}
                 </Text>
                 <Text style={styles.invDates}>
                   {formatDateLabel(inv.checkInDate)} → {formatDateLabel(inv.checkOutDate)} • Issued{' '}
@@ -676,7 +676,7 @@ export const InvoicesScreen: React.FC = () => {
                   </View>
 
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                    {!isCn && !isSup && !inv.isSeparateInvoice && (
+                    {!isCn && !isSup && !inv.isSeparateInvoice && !(inv as any).banquetBookingId && (
                       <TouchableOpacity
                         onPress={() => handleUndoCheckout(inv)}
                         style={[styles.pdfQuickBtn, { backgroundColor: COLORS.roseSoft, borderColor: COLORS.roseBorder }]}
@@ -701,6 +701,7 @@ export const InvoicesScreen: React.FC = () => {
                         <Text style={[styles.pdfQuickBtnText, { color: COLORS.amber }]}>Food</Text>
                       </TouchableOpacity>
                     ) : null}
+                    {!(inv as any).banquetBookingId ? (
                     <TouchableOpacity
                       onPress={() => openGeneratorForBooking(inv.bookingId, noGst)}
                       style={styles.sepActionBtn}
@@ -708,6 +709,7 @@ export const InvoicesScreen: React.FC = () => {
                       <FilePlus2 size={12} color={COLORS.indigo} />
                       <Text style={styles.sepActionText}>+ Separate</Text>
                     </TouchableOpacity>
+                    ) : null}
                   </View>
                 </View>
               </TouchableOpacity>
@@ -785,7 +787,7 @@ export const InvoicesScreen: React.FC = () => {
                         </Text>
                       </View>
                       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                        {!isCnView && !isSupView && !viewingInvoice.isSeparateInvoice && (
+                        {!isCnView && !isSupView && !viewingInvoice.isSeparateInvoice && !(viewingInvoice as any).banquetBookingId && (
                           <TouchableOpacity
                             onPress={() => handleUndoCheckout(viewingInvoice)}
                             style={[
