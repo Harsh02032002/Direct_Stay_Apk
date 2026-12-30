@@ -47,6 +47,8 @@ export interface InvoicePrintData {
   copyLabel?: string; // ORIGINAL FOR RECIPIENT
   footerNote?: string;
   documentTitle?: string;
+  /** Banquet hall invoice: show EVENT DETAILS instead of STAY DETAILS. */
+  eventDetails?: { hallName: string; eventLabel?: string; dates: string; days?: number; timing?: string; guests?: number };
   isCreditNote?: boolean;
   isSuperseded?: boolean;
   supersededByInvoiceNumber?: string;
@@ -194,7 +196,7 @@ export function renderInvoiceHtml(d: InvoicePrintData): string {
           }
         }
         const itemDesc = esc(rawDesc).replace(/\n/g, '<br/>');
-        const unitLabel = l.roomNumber ? `Room ${esc(l.roomNumber)}` : (d.roomNumber ? `Room ${esc(d.roomNumber)}` : 'Room Unit');
+        const unitLabel = d.eventDetails ? `Hall ${esc(d.eventDetails.hallName)}` : l.roomNumber ? `Room ${esc(l.roomNumber)}` : (d.roomNumber ? `Room ${esc(d.roomNumber)}` : 'Room Unit');
         const datesLabel = esc(l.dateLabel) || shortDates(d.checkIn, d.checkOut);
         const qtyNights = d.nights && d.nights > 1 ? String(d.nights) : '1';
         const lineAmt = isCreditNote ? -Math.abs(Number(l.charges || 0)) : Number(l.charges || 0);
@@ -269,7 +271,7 @@ export function renderInvoiceHtml(d: InvoicePrintData): string {
     : (balanceValue <= 0 ? 'CONFIRMED (PAID)' : 'CONFIRMED');
   const resolvedDocTitle = isCreditNote
     ? 'CREDIT NOTE / CHECKOUT REVERSAL'
-    : (d.documentTitle || (isTax ? 'BOOKING CONFIRMATION & INVOICE' : 'BOOKING CONFIRMATION & BILL OF SUPPLY'));
+    : (d.documentTitle || (d.eventDetails ? (isTax ? 'TAX INVOICE — BANQUET HALL' : 'BILL OF SUPPLY — BANQUET HALL') : isTax ? 'BOOKING CONFIRMATION & INVOICE' : 'BOOKING CONFIRMATION & BILL OF SUPPLY'));
   const displayBaseSubtotal = isCreditNote
     ? -Math.abs(Number(b.netSubtotal ?? (b.subtotal - b.discount)))
     : Number(b.netSubtotal ?? Math.max(0, b.subtotal - b.discount));
@@ -404,7 +406,7 @@ ${BASE_CSS}
             </tr>
             <tr>
               <td style="font-weight:700; color:#222; vertical-align:top;">Email:</td>
-              <td style="color:#000;">${esc(d.guestEmail || (h.email ? d.guestName.toLowerCase().replace(/[^a-z0-9]/g, '') + '@gmail.com' : '')) || '—'}</td>
+              <td style="color:#000;">${esc(d.guestEmail || (h.email && !d.eventDetails ? d.guestName.toLowerCase().replace(/[^a-z0-9]/g, '') + '@gmail.com' : '')) || '—'}</td>
             </tr>
             <tr>
               <td style="font-weight:700; color:#222; vertical-align:top;">Phone:</td>
@@ -430,9 +432,19 @@ ${BASE_CSS}
         <!-- Right: STAY DETAILS -->
         <td style="width:50%; vertical-align:top; padding-left:16px;">
           <div style="font-size:13px; font-weight:800; text-transform:uppercase; letter-spacing:0.5px; color:#000; margin-bottom:8px;">
-            STAY DETAILS
+            ${d.eventDetails ? 'EVENT DETAILS' : 'STAY DETAILS'}
           </div>
-          <table style="width:100%; border-collapse:collapse; font-size:11.5px; line-height:1.65;">
+          ${d.eventDetails ? `<table style="width:100%; border-collapse:collapse; font-size:11.5px; line-height:1.65;">
+            ${[
+              ['Event:', d.eventDetails.eventLabel || 'Event'],
+              ['Hall:', d.eventDetails.hallName],
+              ['Event Date:', `${d.eventDetails.dates}${d.eventDetails.days && d.eventDetails.days > 1 ? ` (${d.eventDetails.days} days)` : ''}`],
+              ['Timing:', d.eventDetails.timing || 'Full Day'],
+              ['Guests:', String(d.eventDetails.guests || 0)],
+            ]
+              .map(([k, v]) => `<tr><td style="width:105px; font-weight:700; color:#222; vertical-align:top;">${esc(k)}</td><td style="color:#000;">${esc(v)}</td></tr>`)
+              .join('')}
+          </table>` : `<table style="width:100%; border-collapse:collapse; font-size:11.5px; line-height:1.65;">
             <tr>
               <td style="width:105px; font-weight:700; color:#222; vertical-align:top;">Check-In:</td>
               <td style="color:#000;">${esc(checkInDisplay)}</td>
@@ -457,7 +469,7 @@ ${BASE_CSS}
               <td style="font-weight:700; color:#222; vertical-align:top;">Room No:</td>
               <td style="color:#000; font-weight:700;">${esc(d.roomNumber || d.roomLabel)}</td>
             </tr>
-          </table>
+          </table>`}
         </td>
       </tr>
     </table>
@@ -517,9 +529,12 @@ ${BASE_CSS}
               <li>This document is a non-revenue reversal record — no new payment was collected.</li>
               ${d.creditNoteReason ? `<li>${esc(d.creditNoteReason)}</li>` : ''}
               ` : `
+              ${d.eventDetails ? `
+              <li>Hall booking for the event dates shown above.</li>
+              <li>Balance due is payable at the hotel before or on the event day.</li>` : `
               <li>Standard reservation guaranteed.</li>
               <li>Please present valid photo ID during check-in.</li>
-              <li>Valid Government Photo ID (Aadhaar / Passport / DL) required at front desk.</li>
+              <li>Valid Government Photo ID (Aadhaar / Passport / DL) required at front desk.</li>`}
               ${d.footerNote ? `<li>${esc(d.footerNote)}</li>` : ''}
               `}
             </ul>

@@ -30,6 +30,10 @@ import {
   slotHours,
   timeToMin,
 } from '../utils/banquet';
+import { hasOwnHallBill } from '../utils/hallOnly';
+import { mobilePrint } from '../utils/mobilePrint';
+import { renderInvoiceHtml } from '../utils/printTemplates';
+import { buildInvoiceViewAndPrintData } from './InvoicesScreen';
 
 const money = (n: number) => `₹${(Math.round((Number(n) || 0) * 100) / 100).toLocaleString('en-IN')}`;
 const EVENT_TYPES = ['Wedding', 'Reception', 'Birthday', 'Engagement', 'Meeting / Conference', 'Party', 'Other'];
@@ -58,7 +62,23 @@ const EMPTY_HALL = {
 };
 
 export const BanquetHallsTab: React.FC = () => {
-  const { state, hotelProfile, updateHotelProfileSettings, savePosAdvanceBookings } = usePms();
+  const { state, hotelProfile, updateHotelProfileSettings, savePosAdvanceBookings, ensureHallInvoice } = usePms();
+  const [invoiceView, setInvoiceView] = useState<any | null>(null);
+  const [invoiceBusy, setInvoiceBusy] = useState('');
+  const openHallInvoice = async (b: any) => {
+    setInvoiceBusy(b.id);
+    try {
+      const res = await ensureHallInvoice(b);
+      if (!res.ok || !res.invoice) {
+        toast.error(res.error || 'The invoice could not be made. Please try again.', 'Hall Invoice');
+        return;
+      }
+      setInvoiceView(res.invoice);
+    } finally {
+      setInvoiceBusy('');
+    }
+  };
+  const hallInvoiceHtml = (inv: any) => renderInvoiceHtml(buildInvoiceViewAndPrintData(inv, state as any, hotelProfile as any));
   const halls = hotelHalls(hotelProfile);
   const [form, setForm] = useState<any | null>(null);
   const [wizardOpen, setWizardOpen] = useState(false);
@@ -249,14 +269,28 @@ export const BanquetHallsTab: React.FC = () => {
                 </View>
                 {b.billedOnStay ? (
                   <Text style={[st.itemSub, { maxWidth: 110, textAlign: 'right' }]}>On room bill{b.billedStayId ? ` (${b.billedStayId})` : ''}. Collect at check-out.</Text>
-                ) : !cancelled && b.status !== 'Completed' ? (
+                ) : !cancelled ? (
                   <View style={{ gap: 6 }}>
+                    {hasOwnHallBill(b) ? (
+                      <TouchableOpacity
+                        style={[st.smallBtn, { backgroundColor: COLORS.espresso }]}
+                        disabled={invoiceBusy === b.id}
+                        onPress={() => openHallInvoice(b)}
+                        testID={`hall-invoice-${b.bookingNumber}`}
+                      >
+                        <Text style={st.smallBtnText}>{invoiceBusy === b.id ? '...' : 'Invoice'}</Text>
+                      </TouchableOpacity>
+                    ) : null}
+                    {b.status !== 'Completed' ? (
+                    <>
                     <TouchableOpacity style={st.smallBtn} onPress={() => setSettleTarget(b)}>
                       <Text style={st.smallBtnText}>Settle</Text>
                     </TouchableOpacity>
                     <TouchableOpacity style={st.ghostBtn} onPress={() => cancelBooking(b)}>
                       <Text style={[st.ghostBtnText, { color: '#B42318' }]}>Cancel</Text>
                     </TouchableOpacity>
+                    </>
+                    ) : null}
                   </View>
                 ) : null}
               </View>
@@ -322,6 +356,36 @@ export const BanquetHallsTab: React.FC = () => {
       </Modal>
 
       {/* Settle balance */}
+      {/* Hall tax invoice: same number series and bill as /admin → Event Bookings → Invoice */}
+      <Modal visible={Boolean(invoiceView)} transparent animationType="fade" onRequestClose={() => setInvoiceView(null)}>
+        <View style={st.backdrop}>
+          <View style={[st.sheet, { maxHeight: undefined }]} testID="hall-invoice-sheet">
+            <Text style={st.title}>Hall Invoice {invoiceView?.invoiceNumber || ''}</Text>
+            <Text style={st.itemSub}>
+              {invoiceView?.guestName} • {invoiceView?.roomNumber}
+            </Text>
+            <Text style={[st.itemSub, { color: COLORS.textPrimary, fontWeight: '700', marginTop: 4 }]}>
+              Total {money(invoiceView?.totalAmount ?? invoiceView?.finalAmount)} • Paid {money(invoiceView?.advancePaid ?? invoiceView?.paidAmount)} • Balance{' '}
+              {money(invoiceView?.pendingAmount)} • {invoiceView?.invoiceStatus}
+            </Text>
+            <View style={{ gap: 8, marginTop: 14 }}>
+              <TouchableOpacity style={st.smallBtn} onPress={() => invoiceView && mobilePrint.viewPdfFromHtml(hallInvoiceHtml(invoiceView), `Invoice ${invoiceView.invoiceNumber}`)}>
+                <Text style={[st.smallBtnText, { textAlign: 'center' }]}>View PDF</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={st.smallBtn} onPress={() => invoiceView && mobilePrint.sharePdfFromHtml(hallInvoiceHtml(invoiceView), `Invoice ${invoiceView.invoiceNumber}`)}>
+                <Text style={[st.smallBtnText, { textAlign: 'center' }]}>Share PDF (WhatsApp / Email)</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={st.smallBtn} onPress={() => invoiceView && mobilePrint.printHtml(hallInvoiceHtml(invoiceView), `Invoice ${invoiceView.invoiceNumber}`)}>
+                <Text style={[st.smallBtnText, { textAlign: 'center' }]}>Print</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={st.ghostBtn} onPress={() => setInvoiceView(null)}>
+                <Text style={st.ghostBtnText}>Close</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
       <Modal visible={Boolean(settleTarget)} transparent animationType="fade" onRequestClose={() => setSettleTarget(null)}>
         <View style={st.backdrop}>
           <View style={st.sheet}>

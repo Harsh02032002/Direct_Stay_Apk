@@ -1257,3 +1257,24 @@ export async function payExpenseV2Api(
     return { ok: false, error: err?.message || 'Network error saving the payment' };
   }
 }
+
+/** Next invoice number from the hotel's own series on the server (same endpoint /admin uses). */
+export async function allocateInvoiceNumberApi(
+  session: AdminSession,
+  payload: { series: 'GST' | 'NON_GST'; invoiceId: string; bookingId: string; exemptionReason?: string },
+  apiBaseUrl: string = LIVE_API_BASE_URL
+): Promise<{ ok: boolean; invoiceNumber?: string; error?: string }> {
+  try {
+    const res = await fetch(`${apiBaseUrl}/api/invoices/allocate`, {
+      method: 'POST',
+      headers: { ...buildAuthHeaders(session), 'x-hotel-id': session.hotelId, 'x-target-hotel-id': session.hotelId },
+      body: JSON.stringify({ hotelId: session.hotelId, ...payload }),
+    });
+    const json = await res.json().catch(() => ({}));
+    const num = typeof json?.invoiceNumber === 'string' ? json.invoiceNumber.trim() : '';
+    if (!res.ok || !json?.success || !num) return { ok: false, error: json?.error || `HTTP ${res.status}` };
+    return { ok: true, invoiceNumber: num };
+  } catch (err: any) {
+    return { ok: false, error: err?.message || 'Network error' };
+  }
+}

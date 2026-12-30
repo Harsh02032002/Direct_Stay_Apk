@@ -56,7 +56,7 @@ function isInvoiceLockedNoGst(inv: Invoice): boolean {
   );
 }
 
-function buildInvoiceViewAndPrintData(
+export function buildInvoiceViewAndPrintData(
   inv: Invoice,
   state: PmsStateSnapshot,
   hotelProfile: HotelProfile | null
@@ -240,6 +240,23 @@ function buildInvoiceViewAndPrintData(
     gstNumber: inv.guestGstNumber || inv.gstNumber || chk?.gstNumber || bkg?.gstNumber,
   };
 
+  // Hall invoice: one payment row per receipt of the hall booking (split Cash / UPI with UTR), like /admin.
+  if ((inv as any).banquetBookingId) {
+    const hb: any = ((state as any).posAdvanceBookings || []).find((x: any) => x.id === (inv as any).banquetBookingId);
+    const pays = Array.isArray(hb?.payments) ? hb.payments : [];
+    if (pays.length > 0) {
+      bill = {
+        ...(bill as any),
+        paymentItems: pays.map((p: any) => ({
+          date: String(p.date || p.createdAt || '').slice(0, 10),
+          method: String(p.method || 'Cash'),
+          reference: p.utr || p.reference || '',
+          amount: Number(p.amount) || 0,
+        })),
+      } as any;
+    }
+  }
+
   const printBase = toInvoicePrintData({
     hotel: hotelProfile,
     invoiceNumber: inv.invoiceNumber || inv.id,
@@ -250,7 +267,23 @@ function buildInvoiceViewAndPrintData(
     bill,
   });
 
+  const ev = (inv as any).eventBill;
+  const fmtD = (iso?: string) => {
+    const t = String(iso || '').slice(0, 10).split('-');
+    return t.length === 3 ? `${t[2]}-${t[1]}-${t[0]}` : String(iso || '');
+  };
+  const eventDetails = ev
+    ? {
+        hallName: String(ev.hallName || ''),
+        eventLabel: String(ev.eventLabel || ''),
+        dates: ev.eventEndDate && ev.eventEndDate > ev.eventDate ? `${fmtD(ev.eventDate)} to ${fmtD(ev.eventEndDate)}` : fmtD(ev.eventDate),
+        days: Number(ev.days) || 1,
+        timing: String(ev.timing || ''),
+        guests: Number(ev.guests) || 0,
+      }
+    : undefined;
   return {
+    ...(eventDetails ? { eventDetails } : {}),
     ...printBase,
     invoiceStatus: inv.invoiceStatus,
     documentType: inv.documentType,

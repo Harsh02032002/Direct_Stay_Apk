@@ -62,8 +62,10 @@ import {
   sendStaffCredentialsEmailApi,
   submitRenewalRequestApi,
   syncLiveHotelDataApi,
+  allocateInvoiceNumberApi,
   runNightAuditApi,
 } from '../api/directStayApi';
+import { buildHallInvoiceRecord, findHallInvoice, hasOwnHallBill } from '../utils/hallOnly';
 import { getIstTimestamp, getTodayIst } from '../utils/reportingDates';
 import { nextFoodAdvanceNumber } from '../utils/foodAdvance';
 import {
@@ -317,6 +319,8 @@ interface PmsContextValue {
   savePosCategories: (categories: PosCategory[]) => Promise<{ ok: boolean; error?: string }>;
   savePosTables: (tables: PosTable[]) => Promise<{ ok: boolean; error?: string }>;
   savePosAdvanceBookings: (bookings: any[]) => Promise<{ ok: boolean; error?: string }>;
+  /** Tax invoice of a hall booking (own bill): made once with the hotel's next number, then kept in step with the booking. */
+  ensureHallInvoice: (booking: any) => Promise<{ ok: boolean; invoice?: any; error?: string }>;
   assignRoomToBooking: (bookingId: string, roomNumber: string) => Promise<{ ok: boolean; error?: string }>;
   recordStayPayment: (input: {
     bookingId: string;
@@ -2305,6 +2309,39 @@ export const PmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return res.ok ? { ok: true } : { ok: false, error: res.error };
   };
 
+  const ensureHallInvoice: PmsContextValue['ensureHallInvoice'] = async (booking) => {
+    if (!session) return { ok: false, error: 'Not authenticated' };
+    if (!hasOwnHallBill(booking)) return { ok: false, error: 'This hall booking has no own bill (it is on a room bill or cancelled).' };
+    const current = (state.invoices || []) as any[];
+    const old = findHallInvoice(current, String(booking.id));
+    let invoiceNumber = old?.invoiceNumber;
+    const id = old?.id || `INV-HALL-${booking.id}`;
+    if (!invoiceNumber) {
+      const gst = Number(booking.gstRate) > 0;
+      const num = await allocateInvoiceNumberApi(session, {
+        series: gst ? 'GST' : 'NON_GST',
+        invoiceId: id,
+        bookingId: String(booking.id),
+        exemptionReason: gst ? undefined : 'Hall booking without GST',
+      });
+      if (!num.ok || !num.invoiceNumber) return { ok: false, error: num.error || 'Could not get an invoice number.' };
+      invoiceNumber = num.invoiceNumber;
+    }
+    const made = buildHallInvoiceRecord({
+      booking,
+      hotel: hotelProfile as any,
+      hotelId: session.hotelId,
+      id,
+      invoiceNumber,
+      dateCreated: old?.dateCreated,
+    });
+    const next = [made, ...current.filter((i: any) => i.id !== id)];
+    setState((prev) => ({ ...prev, invoices: next as any }));
+    const res = await syncLiveHotelDataApi(session, { invoices: next as any });
+    if (!res.ok) return { ok: false, error: res.error || 'The invoice was not saved.' };
+    return { ok: true, invoice: made };
+  };
+
   // Full /admin-parity revision: the server treats payments and extraCharges
   // as complete lists, so the caller sends every row (old + new), never a delta.
   const reviseCheckoutFull: PmsContextValue['reviseCheckoutFull'] = async (payload) => {
@@ -3622,6 +3659,7 @@ export const PmsProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         savePosCategories,
         savePosTables,
         savePosAdvanceBookings,
+        ensureHallInvoice,
         assignRoomToBooking,
         recordStayPayment,
         saveNightAuditClosing,

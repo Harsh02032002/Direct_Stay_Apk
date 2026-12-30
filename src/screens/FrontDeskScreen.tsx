@@ -1083,7 +1083,7 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
         return;
       }
       toast.success(
-        `${full.bookingNumber} • ${hallObj?.name} • Total ₹${formatMoney(full.totalAmount)} • Paid ₹${formatMoney(full.advanceAmount)}. Hall invoice: /admin → Event Bookings or More → Banquet.`,
+        `${full.bookingNumber} • ${hallObj?.name} • Total ₹${formatMoney(full.totalAmount)} • Paid ₹${formatMoney(full.advanceAmount)}. Invoice: More → Rooms → Banquet halls & bookings → Invoice.`,
         'Hall booked'
       );
       setHallOnlyMode(false);

@@ -3,7 +3,8 @@
  * the total here is what the hall invoice printed by /admin will show.
  */
 import { calculateBill, normalizeBillSettings, type BillCharge, type BillResult } from './shared/billCalculator';
-import { SLOT_LABEL, slotHours, type BanquetSlot } from './banquet';
+import { SLOT_LABEL, slotHours, type BanquetSlot, hallBookingEndDate } from './banquet';
+import { buildInvoiceRecord } from './stayBilling';
 
 type AnyRec = Record<string, any>;
 
@@ -164,3 +165,67 @@ export function hallBookingBill(booking: AnyRec, hotel?: AnyRec | null): BillRes
   return { ...bill, lines: bill.lines.map(withSac), chargeLines: bill.chargeLines.map(withSac) };
 }
 
+
+/** Copy of /admin buildHallInvoiceRecord: the tax invoice of a hall booking with its own bill. */
+export function buildHallInvoiceRecord(params: {
+  booking: AnyRec;
+  hotel?: AnyRec | null;
+  hotelId: string;
+  id: string;
+  invoiceNumber: string;
+  dateCreated?: string;
+}): AnyRec {
+  const b = params.booking;
+  const bill = hallBookingBill(b, params.hotel);
+  const eventDate = String(b.eventDate || '').slice(0, 10);
+  const timing = b.slot === 'full' || !b.slot ? 'Full Day' : `${b.startTime} - ${b.endTime}`;
+  const eventEndDate = hallBookingEndDate(b);
+  const days = Math.max(1, Math.round(Number(b.days) || 1));
+  const eventBill = {
+    hallName: String(b.hallName || 'Banquet Hall'),
+    eventLabel: [b.eventType, b.eventName].map((x: any) => String(x || '').trim()).filter(Boolean).join(' - '),
+    eventDate,
+    ...(eventEndDate > eventDate ? { eventEndDate, days } : {}),
+    timing,
+    guests: Number(b.pax) || 0,
+  };
+  const paid = bill.paymentStatus === 'Paid';
+  return buildInvoiceRecord({
+    id: params.id,
+    invoiceNumber: params.invoiceNumber,
+    hotelId: params.hotelId,
+    bookingId: String(b.id),
+    guestName: String(b.guestOrGroupName || b.guestName || 'Guest'),
+    guestMobile: String(b.mobile || b.phone || ''),
+    guestAddress: String(b.guestAddress || ''),
+    companyName: String(b.companyName || ''),
+    guestGstNumber: String(b.gstNumber || ''),
+    roomNumbers: [eventBill.hallName],
+    checkInDate: eventDate,
+    checkOutDate: eventEndDate > eventDate ? eventEndDate : eventDate,
+    nights: days,
+    bill: bill as any,
+    paymentMethod: String(b.paymentMethod || 'Cash'),
+    dateCreated: params.dateCreated,
+    invoiceStatus: paid ? 'Finalized' : 'Generated',
+    extra: {
+      isFinalInvoice: paid,
+      bookingNo: String(b.bookingNumber || b.id),
+      banquetBookingId: String(b.id),
+      banquetBookingNumber: String(b.bookingNumber || ''),
+      eventBill,
+    },
+  });
+}
+
+/** The live (not cancelled) invoice already made for this hall booking, if any. */
+export function findHallInvoice(invoices: AnyRec[] | null | undefined, bookingId: string): AnyRec | undefined {
+  return (invoices || []).find(
+    (i) => i && i.banquetBookingId === bookingId && i.invoiceStatus !== 'Cancelled' && !i.isSuperseded
+  );
+}
+
+/** Own bill (hall-only or a hall booking not added to a room bill): these get their own invoice. */
+export function hasOwnHallBill(b: AnyRec): boolean {
+  return Boolean(b) && !b.billedOnStay && !/cancel/i.test(String(b.status || '')) && Number(b.totalAmount) > 0;
+}
