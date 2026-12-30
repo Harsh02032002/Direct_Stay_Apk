@@ -126,16 +126,38 @@ function bookingRange(b: any): [number, number] {
   return [s, e];
 }
 
-/** The live booking that already holds this hall at an overlapping time on that date, if any. */
+/** yyyy-mm-dd plus n days. */
+export function addDaysIso(date: string, n: number): string {
+  const d = new Date(`${String(date).slice(0, 10)}T00:00:00Z`);
+  if (Number.isNaN(d.getTime())) return String(date || '');
+  d.setUTCDate(d.getUTCDate() + Math.round(n));
+  return d.toISOString().slice(0, 10);
+}
+
+/** Last day a hall booking holds the hall (a multi-day booking keeps eventEndDate). */
+export function hallBookingEndDate(b: any): string {
+  const start = String(b?.eventDate || '').slice(0, 10);
+  const end = String(b?.eventEndDate || '').slice(0, 10);
+  return end && end > start ? end : start;
+}
+
+/**
+ * The live booking that already holds this hall at an overlapping time, if any. A booking over
+ * several days holds the hall all day on every one of those days. (Same rule as /admin.)
+ */
 export function findHallClash(
   bookings: any[],
-  q: { hallId: string; date: string; slot: BanquetSlot; start: string; end: string; ignoreId?: string }
+  q: { hallId: string; date: string; endDate?: string; slot: BanquetSlot; start: string; end: string; ignoreId?: string }
 ): any | undefined {
   const mine = bookingRange({ slot: q.slot, startTime: q.start, endTime: q.end });
+  const qEnd = q.endDate && q.endDate > q.date ? q.endDate : q.date;
   return (bookings || []).find((b) => {
     if (!isHallBooking(b) || b.hallId !== q.hallId || b.id === q.ignoreId) return false;
-    if (String(b.eventDate || '') !== q.date) return false;
     if (/cancel/i.test(String(b.status || ''))) return false;
+    const bStart = String(b.eventDate || '').slice(0, 10);
+    const bEnd = hallBookingEndDate(b);
+    if (!(bStart <= qEnd && q.date <= bEnd)) return false;
+    if (qEnd !== q.date || bEnd !== bStart) return true;
     const other = bookingRange(b);
     return mine[0] < other[1] && other[0] < mine[1];
   });

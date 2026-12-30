@@ -95,11 +95,13 @@ import {
   banquetBill,
   buildHallBookingRecord,
   findHallClash,
+  addDaysIso,
   hallRentFor,
   hotelHalls,
   slotHours,
   timeToMin,
 } from '../utils/banquet';
+import { hallOnlyQuote } from '../utils/hallOnly';
 
 export type FrontSubMode =
   | 'board'
@@ -267,6 +269,11 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
   const [hallFoc, setHallFoc] = useState('');
   const [hallPlate, setHallPlate] = useState('');
   const [hallMenu, setHallMenu] = useState('');
+  /** Hall only: the hall is booked with its own bill and no room (same as /admin "Hall only"). */
+  const [hallOnlyMode, setHallOnlyMode] = useState(false);
+  const [hallNc, setHallNc] = useState(false);
+  const [hallTarget, setHallTarget] = useState('');
+  const [hallUtr, setHallUtr] = useState('');
   // Banquet lines already saved on a reservation that is being edited or checked in.
   const [keptBanquetServices, setKeptBanquetServices] = useState<BookedServiceSelection[]>([]);
   const [stayHours, setStayHours] = useState('3');
@@ -488,15 +495,19 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
     customAddonLabel.trim() && Number(customAddonAmt) > 0 ? Math.max(0, Number(customAddonAmt) || 0) : 0;
 
   const eventHalls = hotelHalls(hotelProfile).filter((h) => h.active);
-  const hallActive = bookingCategory === 'event' && hallOn && !editingReservationId;
+  const hallOnly = bookingCategory === 'event' && hallOnlyMode && !editingReservationId && keptBanquetServices.length === 0;
+  const hallActive = bookingCategory === 'event' && (hallOn || hallOnly) && !editingReservationId;
+  /** A hall-only booking can run over several days (check-in → check-out, counted like nights). */
+  const hallDays = hallOnly && checkOutDate > checkInDate ? Math.max(1, Math.round((Date.parse(checkOutDate) - Date.parse(checkInDate)) / 864e5)) : 1;
+  const hallEndDate = hallDays > 1 ? addDaysIso(checkInDate, hallDays - 1) : checkInDate;
   const hallObj = eventHalls.find((h) => h.id === hallId);
   const hallHours = hallSlot === 'hourly' ? slotHours(hallStart, hallEnd) : 0;
   const hallGuestCount = Math.max(0, Math.round(Number(hallGuests) || 0));
   const hallFocCount = Math.max(0, Math.round(Number(hallFoc) || 0));
   const hallFoodPax = Math.max(0, hallGuestCount - hallFocCount);
   const hallPlateRate = Math.max(0, Number(hallPlate) || 0);
-  const hallRentVal = hallActive && hallObj ? hallRentFor(hallObj, hallSlot, hallHours) : 0;
-  const hallFoodVal = hallActive && hallObj ? r2(hallFoodPax * hallPlateRate) : 0;
+  const hallRentVal = hallActive && hallObj ? hallRentFor(hallObj, hallSlot, hallHours) * hallDays : 0;
+  const hallFoodVal = hallActive && hallObj ? r2(hallFoodPax * hallPlateRate * hallDays) : 0;
   const hallStatusOf = (h: (typeof eventHalls)[number]) => {
     const price = hallRentFor(h, hallSlot, hallHours);
     if (price <= 0 && !(h.perPlateRate > 0)) return { ok: false, why: `No ${SLOT_LABEL[hallSlot].toLowerCase()} rent set`, price };
@@ -504,6 +515,7 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
     const clash = findHallClash((state.posAdvanceBookings || []) as any[], {
       hallId: h.id,
       date: checkInDate,
+      endDate: hallEndDate,
       slot: hallSlot,
       start: hallStart,
       end: hallEnd,
@@ -945,6 +957,140 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
   };
 
   /** Moving forward checks the steps being left, so a missing name or mobile is caught on the step it belongs to. */
+  // ---- Hall only: its own bill (same engine and numbers as the /admin hall invoice) ----
+  const hallExtras: { description: string; amount: number }[] = [
+    ...tickedServices.map((sv) => ({ description: String(sv.serviceName || 'Service'), amount: servicePriceOf(sv) })),
+    ...(customAddonVal > 0 ? [{ description: customAddonLabel.trim(), amount: customAddonVal }] : []),
+  ].filter((x) => x.amount > 0);
+  const hallGstAllowed = (hotelProfile as any)?.isGstEnabled !== false && Number(hallObj?.gstRate ?? 18) > 0;
+  const hallGstMode = hallGstAllowed ? gstMode : 'non_gst';
+  const hallGrossEntered = r2(hallRentVal + hallFoodVal + hallExtras.reduce((x, e) => x + e.amount, 0));
+  const hallDiscountEntered = discountEnabled
+    ? discountType === 'percent'
+      ? r2((hallGrossEntered * Math.min(100, Math.max(0, Number(discount) || 0))) / 100)
+      : Math.max(0, Number(discount) || 0)
+    : 0;
+  const hallQuote = hallOnlyQuote({
+    hallName: hallObj?.name,
+    hallRent: hallRentVal,
+    foodAmount: hallFoodVal,
+    extras: hallObj ? hallExtras : [],
+    gstMode: hallGstMode,
+    gstRate: Number(hallObj?.gstRate ?? 18) || 0,
+    discount: hallDiscountEntered,
+    targetTotal: String(hallTarget).trim() !== '' ? Number(hallTarget) : null,
+    nc: hallNc,
+    hotel: (hotelProfile as any) || null,
+  });
+  const hallPaidNow = hallNc ? 0 : effectiveAdvanceTotal;
+  const hallBalance = r2(Math.max(0, hallQuote.total - hallPaidNow));
+
+  const saveHallOnlyBooking = async () => {
+    if (!session) return;
+    if (!guestName.trim()) return toast.error('Please enter the guest / host name.', 'Missing Name');
+    if (mobile.replace(/\D/g, '').length < 10) return toast.error('Please enter a valid 10-digit mobile number.', 'Invalid Mobile');
+    const hallErr = validateHall();
+    if (hallErr) return toast.error(hallErr, 'Banquet Hall');
+    if (hallQuote.total <= 0 && !hallNc) return toast.error('The hall bill is ₹0. Use NC for a complimentary booking.', 'Hall Bill');
+    if (hallPaidNow > hallQuote.total + 0.001) return toast.error('The advance cannot be more than the hall bill.', 'Advance');
+    if (gstNumber.trim() && !/^[0-9]{2}[A-Z0-9]{13}$/i.test(gstNumber.trim())) return toast.error('Enter a valid 15-character GSTIN.', 'GSTIN');
+    const existing = (state.posAdvanceBookings || []) as any[];
+    const bill = {
+      ...banquetBill({ hallRent: 0, guests: 0, focPax: 0, plateRate: 0, discount: 0, gstRate: 0 }),
+      hallRent: hallQuote.hallRent,
+      chargeablePax: hallFoodPax,
+      foodAmount: hallQuote.foodAmount,
+      discount: hallQuote.discount,
+      subtotal: hallQuote.subtotal,
+      gstRate: hallQuote.rate,
+      gstAmount: hallQuote.gstAmount,
+      cgst: hallQuote.cgst,
+      sgst: hallQuote.sgst,
+      total: hallQuote.total,
+    };
+    const payList = hallNc ? [] : effectiveAdvancePayList;
+    setSubmitting(true);
+    try {
+      const record: any = buildHallBookingRecord({
+        hotelId: session.hotelId,
+        existing,
+        todayStr,
+        nowIso: new Date().toISOString(),
+        timeLabel: new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }),
+        recordedBy: session.username || 'Mobile App',
+        hall: hallObj as any,
+        eventName: groupName.trim(),
+        eventType: hallEventType,
+        eventDate: checkInDate,
+        slot: hallSlot,
+        startTime: hallStart,
+        endTime: hallEnd,
+        guests: hallGuestCount,
+        focPax: hallFocCount,
+        plateRate: hallPlateRate,
+        menu: hallMenu.trim(),
+        bill,
+        hostName: guestName.trim(),
+        mobile: mobile.trim(),
+        companyName: companyName.trim(),
+        gstNumber: gstNumber.trim().toUpperCase(),
+        notes: eventVenueName.trim(),
+        advanceAmount: hallPaidNow,
+        paymentMethod: payList.length > 1 ? `Split (${payList.map((p) => p.method).join(' + ')})` : payList[0]?.method || paymentMethod,
+      });
+      if (Array.isArray(record.payments) && record.payments.length > 0) {
+        const p0 = record.payments[0];
+        record.payments = payList.map((p, i) => ({
+          ...p0,
+          id: `${p0.id}-${i + 1}`,
+          method: p.method,
+          amount: p.amount,
+          ...((p as any).reference || hallUtr.trim() ? { reference: (p as any).reference || hallUtr.trim(), utr: (p as any).reference || hallUtr.trim() } : {}),
+        }));
+      }
+      const full = {
+        ...record,
+        ...(hallDays > 1
+          ? { eventEndDate: hallEndDate, days: hallDays, eventTime: `${hallSlot === 'full' ? 'Full Day' : `${hallStart} - ${hallEnd}`} × ${hallDays} days` }
+          : {}),
+        guestAddress: address.trim() || undefined,
+        guestEmail: email.trim() || undefined,
+        nationality: nationality || undefined,
+        idType: aadhaar ? idType : undefined,
+        idNumber: aadhaar || undefined,
+        comingFrom: comingFrom || undefined,
+        goingTo: goingTo || undefined,
+        purposeOfVisit: purposeOfVisit || undefined,
+        bookingSource,
+        hallRent: hallQuote.hallRent,
+        foodAmount: hallQuote.foodAmount,
+        extraCharges: hallQuote.extraCharges,
+        gstMode: hallGstMode,
+        gstInvoiceCategory: gstNumber.trim() ? 'B2B' : 'B2C',
+        isNc: hallNc || undefined,
+        negotiatedTotal: String(hallTarget).trim() !== '' ? Number(hallTarget) : undefined,
+        paymentReference: hallUtr.trim() || undefined,
+        createdFrom: 'Mobile App',
+      };
+      const res = await savePosAdvanceBookings([full, ...existing]);
+      if (!res.ok) {
+        toast.error(res.error || 'The hall booking was not saved. Please try again.', 'Hall Booking');
+        return;
+      }
+      toast.success(
+        `${full.bookingNumber} • ${hallObj?.name} • Total ₹${formatMoney(full.totalAmount)} • Paid ₹${formatMoney(full.advanceAmount)}. Hall invoice: /admin → Event Bookings or More → Banquet.`,
+        'Hall booked'
+      );
+      setHallOnlyMode(false);
+      setHallNc(false);
+      setHallTarget('');
+      setHallUtr('');
+      resetForm();
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   const goToFormStep = (target: number) => {
     const next = Math.max(1, Math.min(4, target));
     if (next > 1 && formStep <= 1) {
@@ -962,7 +1108,7 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
         toast.error('Check-out date cannot be before Check-in date.', 'Invalid Dates');
         return;
       }
-      if (!(bulkMode ? selectedBulkRooms.length > 0 : String(roomNumber || '').trim())) {
+      if (!hallOnly && !(bulkMode ? selectedBulkRooms.length > 0 : String(roomNumber || '').trim())) {
         toast.error('Please select a room.', 'Room Required');
         return;
       }
@@ -972,6 +1118,10 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
 
   const resetForm = () => {
     setFormStep(1);
+    setHallOnlyMode(false);
+    setHallNc(false);
+    setHallTarget('');
+    setHallUtr('');
     setEditingReservationId('');
     setPrefillOpen(false);
     setLinkedBookingId('');
@@ -2130,9 +2280,46 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
                     </Text>
                   ) : (
                     <>
+                      <View style={{ flexDirection: 'row', gap: 6, marginTop: 6 }}>
+                        {([
+                          { id: 'hall', label: 'Hall only' },
+                          { id: 'hall_rooms', label: 'Hall + Rooms' },
+                        ] as const).map((m) => {
+                          const on = m.id === 'hall' ? hallOnlyMode : hallOn && !hallOnlyMode;
+                          return (
+                            <TouchableOpacity
+                              key={m.id}
+                              onPress={() => {
+                                setHallOn(true);
+                                setHallOnlyMode(m.id === 'hall');
+                              }}
+                              style={{
+                                flex: 1,
+                                paddingVertical: 9,
+                                borderRadius: 10,
+                                alignItems: 'center',
+                                borderWidth: 1,
+                                borderColor: on ? COLORS.goldDark : COLORS.border,
+                                backgroundColor: on ? COLORS.goldDark : '#FFFFFF',
+                              }}
+                              testID={`hall-mode-${m.id}`}
+                            >
+                              <Text style={{ fontSize: 12.5, fontWeight: '800', color: on ? '#FFFFFF' : COLORS.textPrimary }}>{m.label}</Text>
+                            </TouchableOpacity>
+                          );
+                        })}
+                      </View>
+                      {hallOnlyMode ? (
+                        <Text style={{ fontSize: 11.5, color: COLORS.textSecondary }}>
+                          Hall only: no room is needed. The hall gets its own bill and invoice. Pick the event dates in step 2 (more than one day is allowed).
+                        </Text>
+                      ) : null}
                       <TouchableOpacity
                         activeOpacity={0.85}
-                        onPress={() => setHallOn((v) => !v)}
+                        onPress={() => {
+                          setHallOn((v) => !v);
+                          setHallOnlyMode(false);
+                        }}
                         style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 8 }}
                         testID="banquet-hall-toggle"
                       >
@@ -2152,7 +2339,7 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
                         </View>
                         <Text style={{ fontWeight: '800', color: COLORS.textPrimary, fontSize: 13.5 }}>Book banquet hall for this event</Text>
                       </TouchableOpacity>
-                      {hallOn ? (
+                      {hallOn || hallOnlyMode ? (
                         eventHalls.length === 0 ? (
                           <Text style={{ fontSize: 12, color: '#B42318' }}>
                             No banquet halls added yet. Add them in More → Banquet → Halls.
@@ -2160,7 +2347,9 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
                         ) : (
                           <View style={{ gap: 6 }}>
                             <Text style={{ fontSize: 11, color: COLORS.textSecondary }}>
-                              Event date = check-in date ({formatDdmmyyyy(checkInDate)}). Hall rent and food are added to this guest's room bill.
+                              {hallOnly
+                                ? `Event: ${formatDdmmyyyy(checkInDate)}${hallDays > 1 ? ` → ${formatDdmmyyyy(hallEndDate)} (${hallDays} days)` : ''}. Hall rent and food are charged per day on the hall's own bill.`
+                                : `Event date = check-in date (${formatDdmmyyyy(checkInDate)}). Hall rent and food are added to this guest's room bill.`}
                             </Text>
                             <Text style={styles.inputLabel}>Event Type</Text>
                             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
@@ -2273,7 +2462,9 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
                                   Food: {hallFoodPax} × ₹{formatMoney(hallPlateRate)} = ₹{formatMoney(hallFoodVal)}
                                 </Text>
                                 <Text style={{ fontSize: 11, color: COLORS.textSecondary }}>
-                                  Added to the room bill below; GST and advance are taken there.
+                                  {hallOnly
+                                    ? `Hall's own bill${hallDays > 1 ? ` (× ${hallDays} days)` : ''}; GST, discount and advance in step 4.`
+                                    : 'Added to the room bill below; GST and advance are taken there.'}
                                 </Text>
                               </View>
                             ) : null}
@@ -2592,6 +2783,17 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
                 2. STAY, ROOMS &amp; 12H AM/PM TIMINGS
               </Text>
 
+              {hallOnly ? (
+                <View style={{ padding: 10, borderRadius: 12, backgroundColor: '#FDF8ED', borderWidth: 1, borderColor: COLORS.goldBorder, marginBottom: 10 }}>
+                  <Text style={{ fontSize: 12.5, fontWeight: '800', color: COLORS.espresso }}>
+                    Hall only • no room • {hallDays} day{hallDays > 1 ? 's' : ''}
+                  </Text>
+                  <Text style={{ fontSize: 11.5, color: COLORS.textSecondary, marginTop: 2 }}>
+                    Arrival date = first event day. Departure date sets how many days (counted like nights).
+                  </Text>
+                </View>
+              ) : (
+              <>
               <View style={styles.roomSelectHeader}>
                 <Text style={styles.inputLabel}>
                   {bulkMode
@@ -2652,6 +2854,9 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
                   })}
                 </View>
               </ScrollView>
+
+              </>
+              )}
 
               {/* Same-Day / Hourly Stay Toggle (Exact /admin BookingAndRoomDetails) */}
               <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
@@ -2801,6 +3006,8 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
                 </View>
               </View>
 
+              {!hallOnly && (
+              <>
               {/* Adults & Children Steppers + Nightly Tariff */}
               <View style={styles.twoCol}>
                 <View style={{ flex: 1 }}>
@@ -2866,6 +3073,9 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
                   <Text style={styles.bulkToggleText}>Reset Rack Rate</Text>
                 </TouchableOpacity>
               </View>
+
+              </>
+              )}
 
               {/* Booking Source Chips (Exact /admin Booking Sources + Travel Agent Commission) */}
               <Text style={styles.inputLabel}>Booking Source</Text>
@@ -2985,6 +3195,8 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
                 3. OPTIONAL ADD-ONS, EXTRA BED &amp; WATER BOTTLES (OFF BY DEFAULT)
               </Text>
 
+              {!hallOnly && (
+              <>
               {/* Early Check-In Surcharge */}
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 8, backgroundColor: '#FDF8EE', borderWidth: 1, borderColor: COLORS.gold, borderRadius: 12, padding: 10 }}>
                 <TouchableOpacity
@@ -3077,6 +3289,9 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
                 </View>
               )}
 
+              </>
+              )}
+
               {/* Available Extra Services */}
               <View style={styles.servicesBox}>
                 <View style={styles.servicesBoxHeader}>
@@ -3161,6 +3376,10 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
                 </Text>
                 <TouchableOpacity
                   onPress={() => {
+                    if (hallOnly) {
+                      setHallNc((v) => !v);
+                      return;
+                    }
                     setRatePerNight('0');
                     setGstMode('non_gst');
                     setDiscountEnabled(false);
@@ -3178,7 +3397,7 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
                   }}
                 >
                   <Text style={{ fontSize: 10.5, fontWeight: '800', color: COLORS.espresso }}>
-                    NC (₹0)
+                    {hallOnly && hallNc ? '✓ NC (₹0) ON' : 'NC (₹0)'}
                   </Text>
                 </TouchableOpacity>
               </View>
@@ -3284,6 +3503,29 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
                   />
                 )}
               </View>
+
+              {hallOnly ? (
+                <View style={{ marginBottom: 10, backgroundColor: '#FAF7F2', borderWidth: 1, borderColor: COLORS.border, borderRadius: 12, padding: 10, gap: 6 }}>
+                  <Text style={styles.inputLabel}>Negotiated final amount — guest pays (₹, incl. GST, optional)</Text>
+                  <TextInput
+                    value={hallTarget}
+                    onChangeText={setHallTarget}
+                    keyboardType="numeric"
+                    placeholder={`Bill ₹${formatMoney(hallQuote.total)}`}
+                    placeholderTextColor={COLORS.textMuted}
+                    style={[styles.input, { marginBottom: 0, backgroundColor: '#FFFFFF' }]}
+                    testID="hall-target"
+                  />
+                  <Text style={styles.inputLabel}>Payment remark / UTR (optional)</Text>
+                  <TextInput
+                    value={hallUtr}
+                    onChangeText={setHallUtr}
+                    placeholder="Transaction ID / UTR / Notes"
+                    placeholderTextColor={COLORS.textMuted}
+                    style={[styles.input, { marginBottom: 0, backgroundColor: '#FFFFFF' }]}
+                  />
+                </View>
+              ) : null}
 
               {/* Payment Mode & Advance Paid (Single OR Hybrid / Split Payment) */}
               <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
@@ -3445,6 +3687,66 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
               )}
             </View>
 
+            {hallOnly ? (
+            <View style={styles.summaryBox} testID="hall-only-preview">
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingBottom: 7, marginBottom: 6, borderBottomWidth: 1, borderBottomColor: '#E5DAC3' }}>
+                <View style={{ flex: 1 }}>
+                  <Text style={{ fontSize: 10, fontWeight: '800', color: COLORS.goldDark, letterSpacing: 0.6 }}>GUEST PREVIEW</Text>
+                  <Text style={{ fontSize: 12.5, fontWeight: '900', color: COLORS.espresso }}>
+                    {guestName.trim() || 'New Guest'} • {hallObj?.name || 'No hall'}
+                  </Text>
+                  <Text style={{ fontSize: 11, color: COLORS.textSecondary }}>
+                    {groupName.trim() || hallEventType} • {formatDdmmyyyy(checkInDate)}
+                    {hallDays > 1 ? ` → ${formatDdmmyyyy(hallEndDate)}` : ''} • {hallDays} day{hallDays > 1 ? 's' : ''} • {hallGuestCount} guests
+                  </Text>
+                </View>
+                <View style={{ backgroundColor: '#F6E9C8', borderWidth: 1, borderColor: COLORS.gold, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 7 }}>
+                  <Text style={{ fontSize: 9.5, fontWeight: '900', color: COLORS.goldDark }}>HALL ONLY</Text>
+                </View>
+              </View>
+              <View style={styles.sumRow}>
+                <Text style={styles.sumLabel}>Hall Rent{hallGstMode === 'including_gst' ? ' (Pre-Tax)' : ''}:</Text>
+                <Text style={styles.sumVal}>₹{formatMoney(hallQuote.hallRent)}</Text>
+              </View>
+              {hallQuote.foodAmount > 0 && (
+                <View style={styles.sumRow}>
+                  <Text style={styles.sumLabel}>Food ({hallFoodPax} × ₹{formatMoney(hallPlateRate)}{hallDays > 1 ? ` × ${hallDays}d` : ''}):</Text>
+                  <Text style={styles.sumVal}>₹{formatMoney(hallQuote.foodAmount)}</Text>
+                </View>
+              )}
+              {hallQuote.extraCharges.map((x: any) => (
+                <View key={x.description} style={styles.sumRow}>
+                  <Text style={styles.sumLabel}>{x.description}:</Text>
+                  <Text style={[styles.sumVal, { color: '#0F766E' }]}>+ ₹{formatMoney(x.amount)}</Text>
+                </View>
+              ))}
+              {hallQuote.discount > 0 && (
+                <View style={styles.sumRow}>
+                  <Text style={styles.sumLabel}>{hallNc ? 'NC (Complimentary):' : 'Discount:'}</Text>
+                  <Text style={[styles.sumVal, { color: COLORS.emerald }]}>− ₹{formatMoney(hallQuote.discount)}</Text>
+                </View>
+              )}
+              <View style={styles.sumRow}>
+                <Text style={styles.sumLabel}>
+                  {hallQuote.rate > 0 ? `GST ${hallQuote.rate}% (CGST ₹${formatMoney(hallQuote.cgst)} + SGST ₹${formatMoney(hallQuote.sgst)}):` : 'GST (Non-GST — 0%):'}
+                </Text>
+                <Text style={styles.sumVal}>₹{formatMoney(hallQuote.gstAmount)}</Text>
+              </View>
+              <View style={[styles.sumRow, styles.sumTotalRow]}>
+                <Text style={styles.sumTotalLabel}>Final Settlement:</Text>
+                <Text style={styles.sumTotalVal}>₹{formatMoney(hallQuote.total)}</Text>
+              </View>
+              <View style={styles.sumRow}>
+                <Text style={styles.sumLabel}>Advance Paid ({effectivePayModeLabel}):</Text>
+                <Text style={[styles.sumVal, { color: COLORS.emerald }]}>₹{formatMoney(hallPaidNow)}</Text>
+              </View>
+              <View style={styles.sumRow}>
+                <Text style={styles.sumLabel}>Balance Due:</Text>
+                <Text style={[styles.sumVal, { color: COLORS.rose }]}>₹{formatMoney(hallBalance)}</Text>
+              </View>
+            </View>
+            ) : (
+            <>
             {/* Live Reconciled Guest Preview & Bill Breakdown (Exact /admin CheckInSidebar) */}
             <View style={styles.summaryBox}>
               <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingBottom: 7, marginBottom: 6, borderBottomWidth: 1, borderBottomColor: '#E5DAC3' }}>
@@ -3530,14 +3832,20 @@ export const FrontDeskScreen: React.FC<FrontDeskScreenProps> = ({
               </View>
             </View>
 
+            </>
+            )}
+
             <TouchableOpacity
               disabled={submitting}
-              onPress={isAdvanceSaveMode || editingReservationId ? handleSaveAdvanceBooking : handleConfirmCheckIn}
+              onPress={hallOnly ? saveHallOnlyBooking : isAdvanceSaveMode || editingReservationId ? handleSaveAdvanceBooking : handleConfirmCheckIn}
               style={styles.primaryActionBtn}
+              testID="primary-save"
             >
               <Text style={styles.primaryActionText}>
                 {submitting
                   ? 'Syncing to Live Server...'
+                  : hallOnly
+                  ? `Confirm Hall Booking · ₹${formatMoney(hallQuote.total)}`
                   : editingReservationId
                   ? 'Save Reservation Changes'
                   : isAdvanceSaveMode
