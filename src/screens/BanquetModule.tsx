@@ -30,7 +30,23 @@ import {
   slotHours,
   timeToMin,
 } from '../utils/banquet';
-import { hasOwnHallBill } from '../utils/hallOnly';
+import { findHallInvoice, hasOwnHallBill } from '../utils/hallOnly';
+import {
+  MEAL_TYPES,
+  MENU_TYPES,
+  buildSelectedMenu,
+  finalizeFunctionGuestCount,
+  functionModuleEnabled,
+  hotelAdvancePercent,
+  hotelFunctionMenu,
+  hotelFunctionPackages,
+  packageLimitIssues,
+  renderFunctionProspectusHtml,
+  renderKitchenSheetHtml,
+  selectedItemCount,
+  selectedMenuText,
+  suggestedAdvance,
+} from '../utils/functionMenu';
 import { mobilePrint } from '../utils/mobilePrint';
 import { renderInvoiceHtml } from '../utils/printTemplates';
 import { buildInvoiceViewAndPrintData } from './InvoicesScreen';
@@ -80,6 +96,10 @@ export const BanquetHallsTab: React.FC = () => {
   };
   const hallInvoiceHtml = (inv: any) => renderInvoiceHtml(buildInvoiceViewAndPrintData(inv, state as any, hotelProfile as any));
   const halls = hotelHalls(hotelProfile);
+  const fnOn = functionModuleEnabled(hotelProfile);
+  const [countFor, setCountFor] = useState<any | null>(null);
+  const [actualGuests, setActualGuests] = useState('');
+  const printFn = (html: string, title: string) => mobilePrint.viewPdfFromHtml(html, title);
   const [form, setForm] = useState<any | null>(null);
   const [wizardOpen, setWizardOpen] = useState(false);
   const [settleTarget, setSettleTarget] = useState<any | null>(null);
@@ -120,6 +140,20 @@ export const BanquetHallsTab: React.FC = () => {
     const res = await savePosAdvanceBookings(next);
     if (!res.ok) toast.error(res.error || 'Could not save on the server.', 'Not Saved');
     return res.ok;
+  };
+
+  const saveGuestCount = async () => {
+    const b = countFor;
+    if (!b) return;
+    const n = Math.round(Number(actualGuests) || 0);
+    if (!(n > 0)) return Alert.alert('Final Guest Count', 'Enter how many guests actually came.');
+    const updated = finalizeFunctionGuestCount(b, n, new Date().toISOString(), 'Mobile App', hotelProfile);
+    const ok = await updateBooking(b.id, () => updated);
+    if (!ok) return;
+    // Keep an issued hall invoice in step (same number, new amounts).
+    if (findHallInvoice((state.invoices || []) as any[], String(b.id))) await ensureHallInvoice(updated);
+    toast.success(`${b.bookingNumber}: final bill ${money(updated.totalAmount)}, balance ${money(updated.balanceAmount)}.`, 'Final Count');
+    setCountFor(null);
   };
 
   const settle = async () => {
@@ -265,6 +299,13 @@ export const BanquetHallsTab: React.FC = () => {
                       ? `Hall ${money(b.hallRent)} + Food ${money(b.foodAmount)} on the room bill`
                       : `Total ${money(b.totalAmount)} • Paid ${money((Number(b.totalAmount) || 0) - bal)} • Balance ${money(bal)}`}
                   </Text>
+                  {b.isFunctionBooking ? (
+                    <Text style={st.itemSub}>
+                      {[b.mealType, b.menuType, b.packageName ? `Package ${b.packageName}` : '', b.minGuaranteePax ? `Min guarantee ${b.minGuaranteePax}` : '', b.actualGuests ? `Final count ${b.actualGuests}` : '', b.selectedMenu ? `${selectedItemCount(b.selectedMenu)} menu items` : '']
+                        .filter(Boolean)
+                        .join(' • ')}
+                    </Text>
+                  ) : null}
                   <Text style={[st.badge, cancelled ? st.badgeRed : bal <= 0 ? st.badgeGreen : st.badgeGold]}>{b.status}</Text>
                 </View>
                 {b.billedOnStay ? (
@@ -280,6 +321,21 @@ export const BanquetHallsTab: React.FC = () => {
                       >
                         <Text style={st.smallBtnText}>{invoiceBusy === b.id ? '...' : 'Invoice'}</Text>
                       </TouchableOpacity>
+                    ) : null}
+                    {fnOn && b.isFunctionBooking ? (
+                      <>
+                        <TouchableOpacity style={st.ghostBtn} onPress={() => printFn(renderFunctionProspectusHtml({ hotel: hotelProfile, booking: b }), `Prospectus ${b.bookingNumber}`)} testID={`fn-prospectus-${b.bookingNumber}`}>
+                          <Text style={st.ghostBtnText}>Prospectus</Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity style={st.ghostBtn} onPress={() => printFn(renderKitchenSheetHtml({ hotel: hotelProfile, booking: b }), `Kitchen ${b.bookingNumber}`)} testID={`fn-kitchen-${b.bookingNumber}`}>
+                          <Text style={st.ghostBtnText}>Kitchen</Text>
+                        </TouchableOpacity>
+                        {b.status !== 'Completed' ? (
+                          <TouchableOpacity style={st.ghostBtn} onPress={() => { setCountFor(b); setActualGuests(String(b.actualGuests || b.pax || '')); }} testID={`fn-count-${b.bookingNumber}`}>
+                            <Text style={st.ghostBtnText}>Final Count</Text>
+                          </TouchableOpacity>
+                        ) : null}
+                      </>
                     ) : null}
                     {b.status !== 'Completed' ? (
                     <>
@@ -411,6 +467,41 @@ export const BanquetHallsTab: React.FC = () => {
         </View>
       </Modal>
 
+      <Modal visible={Boolean(countFor)} transparent animationType="fade" onRequestClose={() => setCountFor(null)}>
+        <View style={st.backdrop}>
+          <View style={st.sheet}>
+            <Text style={st.title}>Final guest count • {countFor?.bookingNumber}</Text>
+            <Text style={st.itemSub}>
+              Expected {countFor?.expectedGuests ?? countFor?.pax}
+              {countFor?.minGuaranteePax ? ` • minimum guarantee ${countFor.minGuaranteePax}` : ''} • {money(countFor?.ratePerPax)} per plate. Plates are never billed below the guarantee.
+            </Text>
+            <Text style={st.label}>Guests who actually came *</Text>
+            <TextInput style={st.input} value={actualGuests} onChangeText={setActualGuests} keyboardType="numeric" placeholderTextColor={COLORS.textMuted} testID="fn-actual-guests" />
+            {countFor && Number(actualGuests) > 0
+              ? (() => {
+                  const p = finalizeFunctionGuestCount(countFor, Number(actualGuests), '', '', hotelProfile);
+                  return (
+                    <View style={{ marginTop: 6 }}>
+                      <Line k="Plates billed" v={String(p.chargeablePax)} />
+                      <Line k="New total" v={money(p.totalAmount)} />
+                      <Line k="Paid so far" v={money(p.advanceAmount)} />
+                      <Line k="Balance" v={money(p.balanceAmount)} bold />
+                    </View>
+                  );
+                })()
+              : null}
+            <View style={[st.row2, { marginTop: 10 }]}>
+              <TouchableOpacity style={[st.ghostBtn, { flex: 1 }]} onPress={() => setCountFor(null)}>
+                <Text style={st.ghostBtnText}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={[st.primaryBtn, { flex: 1 }]} onPress={saveGuestCount} testID="fn-count-save">
+                <Text style={st.primaryBtnText}>Save final count</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
       <BanquetBookingWizard visible={wizardOpen} onClose={() => setWizardOpen(false)} />
     </ScrollView>
   );
@@ -458,6 +549,24 @@ export const BanquetBookingWizard: React.FC<{ visible: boolean; onClose: () => v
   const [discount, setDiscount] = useState('');
   const [advance, setAdvance] = useState('');
   const [payMethod, setPayMethod] = useState('UPI');
+  // Function / Banquet Menu module (SuperAdmin switch). Menu and packages are set up in /admin.
+  const fnOn = functionModuleEnabled(hotelProfile);
+  const [mealType, setMealType] = useState('Dinner');
+  const [menuType, setMenuType] = useState('Veg');
+  const [minGuarantee, setMinGuarantee] = useState('');
+  const [rentIncluded, setRentIncluded] = useState(false);
+  const [mainPurpose, setMainPurpose] = useState('');
+  const [packageId, setPackageId] = useState('');
+  const [picked, setPicked] = useState<Record<string, boolean>>({});
+  const [itemNotes, setItemNotes] = useState<Record<string, string>>({});
+  const [guestAddress, setGuestAddress] = useState('');
+  const fnMenu = useMemo(() => (fnOn ? hotelFunctionMenu(hotelProfile) : []), [fnOn, hotelProfile]);
+  const fnPackages = useMemo(() => (fnOn ? hotelFunctionPackages(hotelProfile).filter((p) => p.active) : []), [fnOn, hotelProfile]);
+  const pkg = fnPackages.find((p) => p.id === packageId) || null;
+  const selectedMenu = useMemo(() => (fnOn ? buildSelectedMenu(fnMenu, picked, itemNotes) : []), [fnOn, fnMenu, picked, itemNotes]);
+  const limitIssues = useMemo(() => packageLimitIssues(pkg, fnMenu, selectedMenu), [pkg, fnMenu, selectedMenu]);
+  const minG = fnOn ? Math.max(0, Math.round(Number(minGuarantee) || 0)) : 0;
+  const advancePct = hotelAdvancePercent(hotelProfile);
 
   const hall = halls.find((h) => h.id === hallId);
   const guestCount = Math.max(0, Math.round(Number(guests) || 0));
@@ -465,8 +574,8 @@ export const BanquetBookingWizard: React.FC<{ visible: boolean; onClose: () => v
   const allBookings = (state.posAdvanceBookings || []) as any[];
 
   const hallStatus = (h: BanquetHall) => {
-    const price = hallRentFor(h, slot, hours);
-    if (price <= 0) return { ok: false, why: `No ${SLOT_LABEL[slot].toLowerCase()} rent set`, price };
+    const price = fnOn && rentIncluded ? 0 : hallRentFor(h, slot, hours);
+    if (price <= 0 && !(fnOn && rentIncluded)) return { ok: false, why: `No ${SLOT_LABEL[slot].toLowerCase()} rent set`, price };
     if (guestCount > h.capacity) return { ok: false, why: `Holds only ${h.capacity} guests`, price };
     const clash = findHallClash(allBookings, { hallId: h.id, date: eventDate, slot, start: startTime, end: endTime });
     if (clash) return { ok: false, why: `Booked: ${clash.bookingNumber} (${clash.eventTime})`, price };
@@ -484,7 +593,8 @@ export const BanquetBookingWizard: React.FC<{ visible: boolean; onClose: () => v
   }, 0);
 
   const bill = banquetBill({
-    hallRent: hall ? hallRentFor(hall, slot, hours) : 0,
+    minGuaranteePax: minG,
+    hallRent: hall ? (fnOn && rentIncluded ? 0 : hallRentFor(hall, slot, hours)) : 0,
     guests: guestCount,
     focPax: Number(focPax) || 0,
     plateRate: Number(plateRate) || 0,
@@ -516,6 +626,15 @@ export const BanquetBookingWizard: React.FC<{ visible: boolean; onClose: () => v
     setDiscount('');
     setAdvance('');
     setPayMethod('UPI');
+    setMealType('Dinner');
+    setMenuType('Veg');
+    setMinGuarantee('');
+    setRentIncluded(false);
+    setMainPurpose('');
+    setPackageId('');
+    setPicked({});
+    setItemNotes({});
+    setGuestAddress('');
   };
   const close = () => {
     reset();
@@ -558,8 +677,17 @@ export const BanquetBookingWizard: React.FC<{ visible: boolean; onClose: () => v
   const next = () => {
     const err = validate(step);
     if (err) return Alert.alert('Check Details', err);
-    if (step === 1 && hall && !plateRate) setPlateRate(hall.perPlateRate ? String(hall.perPlateRate) : '');
-    setStep((s) => Math.min(STEPS.length - 1, s + 1));
+    const go = () => {
+      if (step === 1 && hall && !plateRate) setPlateRate(pkg ? String(pkg.ratePerPlate) : hall.perPlateRate ? String(hall.perPlateRate) : '');
+      setStep((s) => Math.min(STEPS.length - 1, s + 1));
+    };
+    if (step === 2 && fnOn && limitIssues.length) {
+      return Alert.alert('Package limit', limitIssues.join('\n'), [
+        { text: 'Fix menu', style: 'cancel' },
+        { text: 'Continue', onPress: go },
+      ]);
+    }
+    go();
   };
   const back = () => (step === 0 ? close() : setStep((s) => s - 1));
 
@@ -591,7 +719,7 @@ export const BanquetBookingWizard: React.FC<{ visible: boolean; onClose: () => v
       guests: guestCount,
       focPax: Number(focPax) || 0,
       plateRate: Number(plateRate) || 0,
-      menu: menu.trim(),
+      menu: fnOn && selectedMenu.length ? selectedMenuText(selectedMenu) : menu.trim(),
       bill,
       hostName: hostName.trim(),
       mobile: mobile.trim(),
@@ -601,6 +729,22 @@ export const BanquetBookingWizard: React.FC<{ visible: boolean; onClose: () => v
       advanceAmount: Number(advance) || 0,
       paymentMethod: payMethod,
     });
+    if (fnOn) {
+      Object.assign(record, {
+        isFunctionBooking: true,
+        mealType,
+        menuType,
+        minGuaranteePax: minG || undefined,
+        expectedGuests: guestCount,
+        chargeablePax: bill.chargeablePax,
+        hallRentIncluded: rentIncluded || undefined,
+        mainHallPurpose: mainPurpose.trim() || undefined,
+        packageId: pkg?.id,
+        packageName: pkg?.name,
+        selectedMenu,
+        guestAddress: guestAddress.trim() || undefined,
+      });
+    }
     const res = await savePosAdvanceBookings([record, ...existing]);
     if (!res.ok) {
       setSaving(false);
@@ -657,7 +801,7 @@ export const BanquetBookingWizard: React.FC<{ visible: boolean; onClose: () => v
           <TouchableOpacity onPress={back}>
             <Text style={st.headerLink}>{step === 0 ? 'Close' : '‹ Back'}</Text>
           </TouchableOpacity>
-          <Text style={st.headerTitle}>Event & Banquet Hall</Text>
+          <Text style={st.headerTitle}>{fnOn ? 'Function / Banquet Booking' : 'Event & Banquet Hall'}</Text>
           <Text style={st.headerStep}>
             {step + 1}/{STEPS.length}
           </Text>
@@ -704,6 +848,16 @@ export const BanquetBookingWizard: React.FC<{ visible: boolean; onClose: () => v
               {slot === 'hourly' && hours > 0 ? <Text style={st.muted}>{hours} hours</Text> : null}
               <Text style={st.label}>How many guests (persons) *</Text>
               <TextInput style={st.input} value={guests} onChangeText={setGuests} keyboardType="numeric" placeholder="150" placeholderTextColor={COLORS.textMuted} />
+              {fnOn ? (
+                <>
+                  <Text style={st.label}>Type of meal</Text>
+                  <View style={st.chips}>{MEAL_TYPES.map((m) => chip(m, mealType === m, () => setMealType(m)))}</View>
+                  <Text style={st.label}>Type of menu</Text>
+                  <View style={st.chips}>{MENU_TYPES.map((m) => chip(m, menuType === m, () => setMenuType(m)))}</View>
+                  <Text style={st.label}>Minimum guarantee (pax)</Text>
+                  <TextInput style={st.input} value={minGuarantee} onChangeText={setMinGuarantee} keyboardType="numeric" placeholder="e.g. 120" placeholderTextColor={COLORS.textMuted} testID="fn-min-guarantee" />
+                </>
+              ) : null}
             </View>
           )}
 
@@ -714,6 +868,16 @@ export const BanquetBookingWizard: React.FC<{ visible: boolean; onClose: () => v
                 {formatDdmmyyyy(eventDate)} • {slot === 'full' ? 'Full Day' : `${startTime} - ${endTime}`} • {guestCount} guests
               </Text>
               {halls.length === 0 ? <Text style={st.muted}>No hall added. Add one in Rooms → Banquet Halls.</Text> : null}
+              {fnOn ? (
+                <>
+                  <View style={st.chips}>
+                    {chip('Separate hall rent', !rentIncluded, () => setRentIncluded(false))}
+                    {chip('Hall rent included in plate', rentIncluded, () => setRentIncluded(true))}
+                  </View>
+                  <Text style={st.label}>What happens in this hall (optional)</Text>
+                  <TextInput style={st.input} value={mainPurpose} onChangeText={setMainPurpose} placeholder="e.g. Engagement" placeholderTextColor={COLORS.textMuted} />
+                </>
+              ) : null}
               {halls.map((h) => {
                 const hs = hallStatus(h);
                 const on = hallId === h.id;
@@ -723,7 +887,7 @@ export const BanquetBookingWizard: React.FC<{ visible: boolean; onClose: () => v
                       <Text style={st.itemTitle}>{h.name}</Text>
                       <Text style={st.itemSub}>Up to {h.capacity} guests{h.floor ? ` • ${h.floor}` : ''}</Text>
                       <Text style={[st.itemSub, { color: hs.ok ? '#067647' : '#B42318', fontWeight: '700' }]}>
-                        {hs.ok ? `Available • ${SLOT_LABEL[slot]} ${money(hs.price)}` : hs.why}
+                        {hs.ok ? `Available • ${fnOn && rentIncluded ? 'rent included' : `${SLOT_LABEL[slot]} ${money(hs.price)}`}` : hs.why}
                       </Text>
                     </View>
                     <Text style={{ fontSize: 18 }}>{on ? '●' : '○'}</Text>
@@ -746,10 +910,67 @@ export const BanquetBookingWizard: React.FC<{ visible: boolean; onClose: () => v
                   <TextInput style={st.input} value={focPax} onChangeText={setFocPax} keyboardType="numeric" placeholder="0" placeholderTextColor={COLORS.textMuted} />
                 </View>
               </View>
-              <Text style={st.label}>Menu</Text>
-              <TextInput style={[st.input, { minHeight: 60 }]} multiline value={menu} onChangeText={setMenu} placeholder="Veg buffet, welcome drink, sweets…" placeholderTextColor={COLORS.textMuted} />
+              {fnOn ? (
+                <>
+                  {fnPackages.length > 0 ? (
+                    <>
+                      <Text style={st.label}>Menu package (optional)</Text>
+                      <View style={st.chips}>
+                        {chip('No package', !packageId, () => setPackageId(''))}
+                        {fnPackages.map((p) =>
+                          chip(`${p.name} • ${money(p.ratePerPlate)}`, packageId === p.id, () => {
+                            setPackageId(p.id);
+                            setPlateRate(String(p.ratePerPlate));
+                            if (p.menuType === 'Veg') setMenuType('Veg');
+                          })
+                        )}
+                      </View>
+                    </>
+                  ) : null}
+                  <Text style={st.label}>Tick the dishes ({selectedItemCount(selectedMenu)} ticked)</Text>
+                  {fnMenu
+                    .filter((c) => !(menuType === 'Veg' && c.diet === 'nonveg'))
+                    .map((c) => {
+                      const items = c.items.filter((i) => i.active !== false);
+                      const count = items.filter((i) => picked[i.id]).length;
+                      const limit = pkg?.limits?.[c.id] || 0;
+                      const over = limit > 0 && count > limit;
+                      return (
+                        <View key={c.id} style={[st.item, { flexDirection: 'column', alignItems: 'stretch' }, over && { borderColor: '#B42318', backgroundColor: '#FEF3F2' }]}>
+                          <Text style={[st.itemTitle, over && { color: '#B42318' }]}>
+                            {c.name} {limit ? `(${count}/${limit})` : count ? `(${count})` : ''}
+                          </Text>
+                          <View style={st.chips}>
+                            {items.map((i) => chip(`${picked[i.id] ? '✓ ' : ''}${i.name}`, Boolean(picked[i.id]), () => setPicked((p) => ({ ...p, [i.id]: !p[i.id] }))))}
+                          </View>
+                          {items
+                            .filter((i) => picked[i.id])
+                            .map((i) => (
+                              <TextInput
+                                key={i.id}
+                                style={[st.input, { marginTop: 6, paddingVertical: 6 }]}
+                                value={itemNotes[i.id] || ''}
+                                onChangeText={(v) => setItemNotes((n) => ({ ...n, [i.id]: v }))}
+                                placeholder={`Note for ${i.name} (e.g. 2 pc)`}
+                                placeholderTextColor={COLORS.textMuted}
+                              />
+                            ))}
+                        </View>
+                      );
+                    })}
+                  {limitIssues.map((t) => (
+                    <Text key={t} style={[st.muted, { color: '#B42318', fontWeight: '800' }]}>⚠ {t}</Text>
+                  ))}
+                </>
+              ) : (
+                <>
+                  <Text style={st.label}>Menu</Text>
+                  <TextInput style={[st.input, { minHeight: 60 }]} multiline value={menu} onChangeText={setMenu} placeholder="Veg buffet, welcome drink, sweets…" placeholderTextColor={COLORS.textMuted} />
+                </>
+              )}
               <Text style={st.muted}>
                 Food: {bill.chargeablePax} × {money(Number(plateRate) || 0)} = {money(bill.foodAmount)}
+                {minG > 0 && bill.chargeablePax > Math.max(0, guestCount - (Number(focPax) || 0)) ? ` (minimum guarantee ${minG})` : ''}
               </Text>
             </View>
           )}
@@ -805,6 +1026,12 @@ export const BanquetBookingWizard: React.FC<{ visible: boolean; onClose: () => v
               <TextInput style={st.input} value={hostName} onChangeText={setHostName} placeholder="Full name" placeholderTextColor={COLORS.textMuted} />
               <Text style={st.label}>Mobile *</Text>
               <TextInput style={st.input} value={mobile} onChangeText={setMobile} keyboardType="phone-pad" placeholder="10-digit mobile" placeholderTextColor={COLORS.textMuted} />
+              {fnOn ? (
+                <>
+                  <Text style={st.label}>Address</Text>
+                  <TextInput style={st.input} value={guestAddress} onChangeText={setGuestAddress} placeholderTextColor={COLORS.textMuted} />
+                </>
+              ) : null}
               <Text style={st.label}>Company (optional)</Text>
               <TextInput style={st.input} value={companyName} onChangeText={setCompanyName} placeholderTextColor={COLORS.textMuted} />
               <Text style={st.label}>GSTIN (optional)</Text>
@@ -832,6 +1059,11 @@ export const BanquetBookingWizard: React.FC<{ visible: boolean; onClose: () => v
               ) : null}
               <Text style={st.label}>Advance Received ₹</Text>
               <TextInput style={st.input} value={advance} onChangeText={setAdvance} keyboardType="numeric" placeholder="0" placeholderTextColor={COLORS.textMuted} />
+              {fnOn && advancePct > 0 && bill.total > 0 ? (
+                <TouchableOpacity style={[st.ghostBtn, { marginTop: 6 }]} onPress={() => setAdvance(String(suggestedAdvance(bill.total, advancePct)))} testID="fn-suggested-advance">
+                  <Text style={st.ghostBtnText}>Use {advancePct}% advance: {money(suggestedAdvance(bill.total, advancePct))}</Text>
+                </TouchableOpacity>
+              ) : null}
               <View style={st.chips}>{PAY_METHODS.map((m) => chip(m, payMethod === m, () => setPayMethod(m)))}</View>
               <Line k="Balance" v={money(Math.max(0, bill.total - (Number(advance) || 0)))} bold />
             </View>

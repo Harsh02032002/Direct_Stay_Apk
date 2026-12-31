@@ -14,7 +14,9 @@ export const EVENT_CATERING_SAC = '996334';
 function hallCharges(b: AnyRec): BillCharge[] {
   const slot = (b.slot as BanquetSlot) || 'full';
   const hours = slot === 'hourly' ? slotHours(b.startTime, b.endTime) : 0;
-  const chargeable = Math.max(0, (Number(b.pax) || 0) - (Number(b.focPax) || 0));
+  const computed = Math.max(0, (Number(b.pax) || 0) - (Number(b.focPax) || 0));
+  // A function booking with a minimum guarantee bills at least the guaranteed plates.
+  const chargeable = Number(b.chargeablePax) > 0 ? Math.max(computed, Number(b.chargeablePax)) : computed;
   const plate = Number(b.ratePerPax) || 0;
   const explicitGstRate = Math.max(0, Number(b.gstRate) || 0);
   const date = String(b.eventDate || '').slice(0, 10);
@@ -182,7 +184,7 @@ export function buildHallInvoiceRecord(params: {
   const eventEndDate = hallBookingEndDate(b);
   const days = Math.max(1, Math.round(Number(b.days) || 1));
   const eventBill = {
-    hallName: String(b.hallName || 'Banquet Hall'),
+    hallName: [b.hallName || 'Banquet Hall', ...(Array.isArray(b.extraHalls) ? b.extraHalls.map((x: AnyRec) => x?.hallName).filter(Boolean) : [])].join(' + '),
     eventLabel: [b.eventType, b.eventName].map((x: any) => String(x || '').trim()).filter(Boolean).join(' - '),
     eventDate,
     ...(eventEndDate > eventDate ? { eventEndDate, days } : {}),

@@ -101,9 +101,14 @@ export function banquetBill(input: {
   plateRate: number;
   discount: number;
   gstRate: number;
+  /** Function bookings: plates charged are never fewer than this. */
+  minGuaranteePax?: number;
 }): BanquetBill {
   const hallRent = r2(num(input.hallRent));
-  const chargeablePax = Math.max(0, Math.round(num(input.guests)) - Math.round(num(input.focPax)));
+  const chargeablePax = Math.max(
+    Math.max(0, Math.round(num(input.guests)) - Math.round(num(input.focPax))),
+    Math.round(num(input.minGuaranteePax))
+  );
   const foodAmount = r2(chargeablePax * num(input.plateRate));
   const gross = r2(hallRent + foodAmount);
   const discount = Math.min(gross, r2(num(input.discount)));
@@ -145,6 +150,18 @@ export function hallBookingEndDate(b: any): string {
  * The live booking that already holds this hall at an overlapping time, if any. A booking over
  * several days holds the hall all day on every one of those days. (Same rule as /admin.)
  */
+/** Every hall a booking holds: its main hall, plus extra halls of a function booking (same date, own times). */
+function hallHoldings(b: any): Array<{ hallId: string; slot: BanquetSlot; startTime: string; endTime: string }> {
+  const main = { hallId: String(b?.hallId || ''), slot: (b?.slot as BanquetSlot) || 'full', startTime: b?.startTime, endTime: b?.endTime };
+  const extra = (Array.isArray(b?.extraHalls) ? b.extraHalls : [])
+    .filter((x: any) => x && x.hallId)
+    .map((x: any) => {
+      const ok = timeToMin(x.startTime) !== null && timeToMin(x.endTime) !== null;
+      return { hallId: String(x.hallId), slot: (ok ? 'hourly' : 'full') as BanquetSlot, startTime: x.startTime, endTime: x.endTime };
+    });
+  return [main, ...extra];
+}
+
 export function findHallClash(
   bookings: any[],
   q: { hallId: string; date: string; endDate?: string; slot: BanquetSlot; start: string; end: string; ignoreId?: string }
@@ -152,14 +169,18 @@ export function findHallClash(
   const mine = bookingRange({ slot: q.slot, startTime: q.start, endTime: q.end });
   const qEnd = q.endDate && q.endDate > q.date ? q.endDate : q.date;
   return (bookings || []).find((b) => {
-    if (!isHallBooking(b) || b.hallId !== q.hallId || b.id === q.ignoreId) return false;
+    if (!isHallBooking(b) || b.id === q.ignoreId) return false;
     if (/cancel/i.test(String(b.status || ''))) return false;
+    const holds = hallHoldings(b).filter((x) => x.hallId === q.hallId);
+    if (!holds.length) return false;
     const bStart = String(b.eventDate || '').slice(0, 10);
     const bEnd = hallBookingEndDate(b);
     if (!(bStart <= qEnd && q.date <= bEnd)) return false;
     if (qEnd !== q.date || bEnd !== bStart) return true;
-    const other = bookingRange(b);
-    return mine[0] < other[1] && other[0] < mine[1];
+    return holds.some((x) => {
+      const other = bookingRange(x);
+      return mine[0] < other[1] && other[0] < mine[1];
+    });
   });
 }
 
@@ -260,6 +281,7 @@ export function buildHallBookingRecord(input: {
     endTime: input.slot === 'full' ? '23:59' : input.endTime,
     hallRent: input.bill.hallRent,
     foodAmount: input.bill.foodAmount,
+    chargeablePax: input.bill.chargeablePax,
     linkedRoomBookingIds: [] as string[],
     // Older app versions read these names.
     guestName: input.hostName,
